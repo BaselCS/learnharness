@@ -31,7 +31,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 	const language = resolveSettings(readSettingsRecord()).general.language;
 	const dir = getLanguageDirection(language);
 	return (
-		<html lang={language} dir={dir} className={`dark ${ui.variable} ${prose.variable}`}>
+		<html lang={language} dir={dir} className={`dark ${ui.variable} ${prose.variable}`} suppressHydrationWarning>
 			<body className="min-h-dvh antialiased">
 			<I18nProvider initialLanguage={language}>
 			{/* The notification channel rides OUTSIDE everything: sidebar, dock,

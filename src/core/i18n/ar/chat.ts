@@ -47,4 +47,7 @@ export const chat = {
 	"chat.session.dismissFailed": "فشل التجاهل ({status}).",
 	"chat.session.attachFailed": "فشل الاتصال بالدور الجاري.",
 	"chat.session.emptyStream": "استجابة الدور فارغة.",
+	"chat.question.malformed": "تعذّر عرض هذا السؤال",
+	"chat.question.retryHint": " أعده أو أرسل رسالة للمتابعة .",
+	"chat.question.retry": "أعد السؤال",
 } as const;

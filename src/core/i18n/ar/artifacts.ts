@@ -56,7 +56,7 @@ export const artifacts = {
 	"artifacts.chains.sort.name": "الاسم",
 	"artifacts.chains.sort.props": "القضايا",
 	"artifacts.chains.summary": "{chains} · {nodes}",
-	"artifacts.chains.unlabeled": "بدون تسمية",
+	"artifacts.chains.unlabeled": "مجهولة الأصل",
 	"artifacts.common.invertColors": "عكس الألوان",
 	"artifacts.demo.buildFailed": "تعذر بناء العرض التوضيحي.",
 	"artifacts.demo.caption": "عرض توضيحي تفاعلي",
