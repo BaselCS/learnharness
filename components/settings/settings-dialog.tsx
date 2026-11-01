@@ -511,8 +511,8 @@ export function GeneralSection({
 					}}
 				>
 					{DICTATION_LANGUAGES.map((lang) => (
-						<option key={lang.id} value={lang.id}>
-							{lang.id === "multi" ? t("settings.general.dictationLanguage.multi") : lang.label}
+						<option key={lang.code} value={lang.code}>
+							{lang.code === "multi" ? t("settings.general.dictationLanguage.multi") : lang.label}
 						</option>
 					))}
 				</ThinSelect>

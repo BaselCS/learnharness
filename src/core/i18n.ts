@@ -15,7 +15,8 @@
 import { en, type Dictionary, type TranslationKey } from "./i18n/en/index.ts";
 import { ar } from "./i18n/ar/index.ts";
 import { es } from "./i18n/es/index.ts";
-import type { DictationLanguage, ResolvedGeneralSettings } from "./settings.ts";
+import type { DictationLanguage } from "./dictation.ts";
+import type { ResolvedGeneralSettings } from "./settings.ts";
 
 export type { Dictionary, TranslationKey };
 
