@@ -16,7 +16,6 @@ export function ConnectionRow({ label, action, actionVariant, disabled, onAction
 		<Button type="button" size="xs" variant={variant} className={`cursor-pointer disabled:cursor-not-allowed ${variant === "outline" ? "" : "text-muted-foreground hover:text-foreground"}`} data-testid={actionTestid} disabled={disabled} onClick={onAction}>{actionLabel}</Button>
 	</div>;
 }
-}
 
 export function ConnectionFooter({ leading, children, testid }: { leading?: React.ReactNode; children: React.ReactNode; testid?: string }) {
 	return <div className="mt-4 flex flex-wrap items-center justify-between gap-3" data-testid={testid}>

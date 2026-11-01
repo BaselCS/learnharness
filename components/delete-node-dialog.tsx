@@ -86,7 +86,6 @@ export function DeleteNodeBody({
 			{folders.length > 0 && <p className="mt-2 text-sm" data-testid="folder-removal-names">Empty folders: {folders.map((f) => f.name).join(", ")}</p>}
 			{nodes.length > 0 && <p className="mt-2 text-sm text-muted-foreground" data-testid="node-permanence-line">
 				{nodes.length === 1
-				{nodes.length === 1
 					? t("graph.deleteNode.permanence.one")
 					: t("graph.deleteNode.permanence.other", { n: nodes.length })}
 			</p>}

@@ -109,7 +109,6 @@ export function SettingsMenuTrigger({
 		<span aria-hidden className="text-muted-foreground">▾</span>
 	</button>;
 }
-}
 
 /** The on/off switch — a plain button in the switch role. */
 export function Toggle({

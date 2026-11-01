@@ -221,8 +221,6 @@ export function SetupKeysBody({
 						</div>
 					</div>
 				))}
-					</div>
-				))}
 				{error && (
 					<p role="alert" data-testid="setup-key-error" className="text-xs text-red-400">
 						{error}
@@ -250,10 +248,6 @@ interface SetupDialogProps {
 	onClose: () => void;
 	/** Saving never sends the caller's draft. */
 	onDone: (models: ModelsSettings) => void;
-<<<<<<< HEAD
-}) {
-	const t = useT();
-=======
 }
 
 export function SetupDialog(props: SetupDialogProps) {
@@ -263,7 +257,7 @@ export function SetupDialog(props: SetupDialogProps) {
 }
 
 function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
->>>>>>> upstream/main
+	const t = useT();
 	const backdropDismiss = useBackdropDismiss(onClose);
 	const { catalog, failed, refresh } = useModelCatalog();
 	const providerStageSeen = useRef(false);

@@ -1677,7 +1677,6 @@ export function Chat({
 										</Button>
 									)}
 								</div>
-								</div>
 							)}
 						</div>
 
