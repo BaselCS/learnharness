@@ -2,7 +2,7 @@
 
 import { useCallback } from "react";
 import { joinDictation, useDictationTarget } from "@/components/dictation";
-import { useT } from "@/components/i18n";
+import { useTextDirection, useT } from "@/components/i18n";
 
 /**
  * The reading-thinking field (owner design 2026-10-03, "two questions per
@@ -39,6 +39,7 @@ export function ReadingThinkingField({
 	claim: boolean;
 }) {
 	const t = useT();
+	const dir = useTextDirection(value);
 	useDictationTarget(
 		useCallback(
 			(t: string) => {
@@ -57,6 +58,7 @@ export function ReadingThinkingField({
 				{t("chat.readingThinking.label")}
 			</div>
 			<textarea
+				dir={dir}
 				value={value}
 				onChange={(e) => onChange(e.target.value)}
 				/* py-0.5 (owner round, 2026-10-07): the scrollbar fix. Source

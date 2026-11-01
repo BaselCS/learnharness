@@ -3,7 +3,7 @@
 import { ArrowRightIcon, CornerDownLeftIcon, SquareIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Hint } from "@/components/ui/hint";
-import { useT } from "@/components/i18n";
+import { useTextDirection, useT } from "@/components/i18n";
 
 /**
  * The chat composer — content row ONLY (the persistent rounded shell lives in
@@ -77,6 +77,7 @@ export function Composer({
 	onNext?: () => void;
 }) {
 	const t = useT();
+	const dir = useTextDirection(value);
 	const act = () => {
 		const action = enterAction({ busy, canSend, nextProblem });
 		if (action === "stop") onStop();
@@ -93,6 +94,7 @@ export function Composer({
 			}}
 		>
 			<textarea
+				dir={dir}
 				ref={inputRef}
 				value={value}
 				onChange={(e) => onChange(e.target.value)}

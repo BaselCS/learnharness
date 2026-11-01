@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { joinDictation, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
 import { cn } from "@/lib/utils";
-import { useT } from "@/components/i18n";
+import { useTextDirection, useT } from "@/components/i18n";
 
 /**
  * The practice dock (practice sessions, owner design 2026-10-04): an
@@ -52,6 +52,7 @@ export interface PracticeDockProps {
 export function PracticeDock({ problemCallId, input, expanded, onExpand, onSubmit, onEscape, compactionRunning = false }: PracticeDockProps) {
 	const t = useT();
 	const [thinking, setThinking] = useState("");
+	const dir = useTextDirection(thinking);
 	// Ref MIRRORS the field ("nothing gets lost", the question-dock
 	// discipline): a submit resuming after `await finishDictation()` reads
 	// the tail, never a stale closure.
@@ -124,6 +125,7 @@ export function PracticeDock({ problemCallId, input, expanded, onExpand, onSubmi
 					{t("artifacts.practice.yourThinking")}
 				</div>
 				<textarea
+					dir={dir}
 					value={thinking}
 					onChange={(e) => {
 						thinkingRef.current = e.target.value;

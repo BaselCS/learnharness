@@ -204,7 +204,7 @@ body {
 	text-align: start;
 }
 
-[dir="rtl"] .lh-prose :is(p, div, li, h1, h2, h3, h4, h5, h6) {
+[dir="rtl"] .lh-prose :is(p, div, h1, h2, h3, h4, h5, h6) {
 	unicode-bidi: plaintext;
 	text-align: start;
 }

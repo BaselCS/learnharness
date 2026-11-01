@@ -13,7 +13,7 @@ import { useFieldCycle } from "@/components/field-cycle";
 import { SidebarToggle } from "@/components/sidebar";
 import { StatsBar } from "@/components/stats-bar";
 import type { TurnUsage } from "@/src/core";
-import { useT } from "@/components/i18n";
+import { useTextDirection, useT } from "@/components/i18n";
 
 /**
  * Home — the knowledge graph is the main view, full-bleed edge to edge
@@ -34,6 +34,7 @@ export function Home({
 	const router = useRouter();
 	const t = useT();
 	const [topic, setTopic] = useState("");
+	const topicDir = useTextDirection(topic);
 	/* The topic MIRROR ("nothing gets lost" round, 2026-10-01 — same
 	 * mechanics as the chat composer, owner's consistency ruling): a
 	 * dictation flush lands via setState, invisible to a closure that
@@ -251,6 +252,7 @@ export function Home({
 					}}
 				>
 					<textarea
+						dir={topicDir}
 						ref={topicInputRef}
 						value={topic}
 						onChange={(e) => {

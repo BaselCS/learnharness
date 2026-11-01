@@ -13,4 +13,11 @@ fuser -k 2949/tcp 2>/dev/null || true
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$PROJECT_DIR"
 
-exec npm run desktop:dev
+export LH_DATA_DIR="${LH_DATA_DIR:-$PROJECT_DIR/data}"
+export LH_AUTH_FILE="${LH_AUTH_FILE:-$PROJECT_DIR/auth.json}"
+
+if [ ! -f "$PROJECT_DIR/dist/linux-unpacked/learnharness" ]; then
+    npm run desktop:build
+fi
+
+exec "$PROJECT_DIR/dist/linux-unpacked/learnharness" "$@"

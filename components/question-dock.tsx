@@ -7,7 +7,7 @@ import { finishDictation, isDictationActive, joinDictation, useDictationTarget }
 import { useEnterSubmits } from "@/components/enter-submits";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { cn } from "@/lib/utils";
-import { useDirection, useT } from "@/components/i18n";
+import { useDirection, useTextDirection, useT } from "@/components/i18n";
 import {
 	buildAnswer,
 	repairMathForDisplay,
@@ -338,6 +338,8 @@ function QuestionDockForm({
 	const [thinking, setThinking] = useState(initialDraft?.thinking ?? "");
 	const [other, setOther] = useState(initialDraft?.other ?? "");
 	const [text, setText] = useState(initialDraft?.text ?? "");
+	const answerDir = useTextDirection(text);
+	const thinkingDir = useTextDirection(thinking);
 	/* Refs MIRROR the two dictation-target fields ("nothing gets lost"
 	 * round, owner 2026-10-01): the run's flush lands via setState, which
 	 * a closure waiting through `await finishDictation()` cannot observe
@@ -864,6 +866,7 @@ function QuestionDockForm({
 					</div>
 					{qd.mode === "text" ? (
 						<textarea
+							dir={answerDir}
 							value={text}
 							onChange={(e) => {
 								answerTextRef.current = e.target.value;
@@ -892,6 +895,7 @@ function QuestionDockForm({
 						/>
 					) : (
 						<textarea
+							dir={thinkingDir}
 							ref={thinkingRef}
 							value={thinking}
 							onChange={(e) => {

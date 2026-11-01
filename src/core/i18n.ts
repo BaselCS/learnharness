@@ -39,6 +39,16 @@ export function getLanguageDirection(language: AppLanguage): TextDirection {
 	return APP_LANGUAGES.find((lang) => lang.id === language)?.dir ?? "ltr";
 }
 
+/** Detect text direction from the first strongly typed directional letter.
+ *  Returns "ltr" if Latin/English appears first, "rtl" if Arabic/Hebrew,
+ *  or fallback (defaulting to "ltr") if empty/neutral. */
+export function getTextDirection(text?: string | null, fallback: TextDirection = "ltr"): TextDirection {
+	if (!text) return fallback;
+	const match = text.match(/[\p{Script=Arabic}\p{Script=Hebrew}]|[\p{Script=Latin}]/u);
+	if (!match) return fallback;
+	return /[\p{Script=Latin}]/u.test(match[0]) ? "ltr" : "rtl";
+}
+
 /** Per-language variants of one text; English is required, the rest fall back to it. */
 export type Localized<T> = { en: T } & Partial<Record<AppLanguage, T>>;
 
