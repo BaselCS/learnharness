@@ -9,6 +9,7 @@ import React from "react";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { InteractionLayersProvider } from "../components/interaction-layers.tsx";
 import { I18nProvider } from "../components/i18n.tsx";
 import { PracticeDock } from "../components/practice-dock.tsx";
 import { ConcludeCard } from "../components/practice-cards.tsx";
@@ -55,7 +56,8 @@ const feed: ActivityFeed = {
 };
 const activity = <ActivitySection feed={feed} />;
 
-const es = (node: React.ReactNode) => renderToStaticMarkup(<I18nProvider initialLanguage="es">{node}</I18nProvider>);
+const es = (node: React.ReactNode) => renderToStaticMarkup(<InteractionLayersProvider><I18nProvider initialLanguage="es">{node}</I18nProvider></InteractionLayersProvider>);
+const en = (node: React.ReactNode) => renderToStaticMarkup(<InteractionLayersProvider>{node}</InteractionLayersProvider>);
 
 describe("artifacts i18n", () => {
 	it("renders Spanish under the es provider", () => {
@@ -76,15 +78,15 @@ describe("artifacts i18n", () => {
 	});
 
 	it("renders English without a provider", () => {
-		const dockHtml = renderToStaticMarkup(dock);
+		const dockHtml = en(dock);
 		assert.ok(dockHtml.includes("YOUR THINKING"));
 		assert.ok(dockHtml.includes("Submit thinking"));
 
-		const concludeHtml = renderToStaticMarkup(conclude);
+		const concludeHtml = en(conclude);
 		assert.ok(concludeHtml.includes("Concluded"));
 		assert.ok(concludeHtml.includes("Solved with hints"));
 
-		const activityHtml = renderToStaticMarkup(activity);
+		const activityHtml = en(activity);
 		assert.ok(activityHtml.includes("Background agents"));
 		assert.ok(activityHtml.includes("Demo builder"));
 	});

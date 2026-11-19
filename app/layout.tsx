@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { JetBrains_Mono, Source_Sans_3 } from "next/font/google";
+import { connection } from "next/server";
 import "katex/dist/katex.min.css";
 import "./globals.css";
 import { AppShell, SidebarProvider } from "@/components/sidebar";
@@ -9,7 +10,8 @@ import { AppearanceProvider } from "@/components/settings/appearance";
 import UpdateBanner from "@/components/update-banner";
 import { I18nProvider } from "@/components/i18n";
 import { resolveSettings, translate, getLanguageDirection } from "@/src/core";
-import { readSettingsRecord } from "@/src/server";
+import { PluginsProvider } from "@/components/plugins";
+import { readSettingsRecord, readThemeBoot } from "@/src/server";
 
 // Chrome = JetBrains Mono, teaching prose = Source Sans 3, titles = CMU
 // Serif (the bundled lh-cmu @font-face in globals.css — no CDN).
@@ -27,23 +29,37 @@ export function generateMetadata(): Metadata {
 // Dynamic: the app language is read from the settings record per request.
 export const dynamic = "force-dynamic";
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+	// The theme is server-rendered — its class AND its color variables —
+	// so no first frame ever shows the wrong theme. connection(): the
+	// record and the theme files are per-machine disk state — without it a
+	// prerendered route (settings) would bake the BUILD machine's record.
+	await connection();
 	const language = resolveSettings(readSettingsRecord()).general.language;
 	const dir = getLanguageDirection(language);
+	const { appearance, theme, vars } = readThemeBoot();
 	return (
-		<html lang={language} dir={dir} className={`dark ${ui.variable} ${prose.variable}`} suppressHydrationWarning>
+		<html
+			lang={language}
+			dir={dir}
+			className={`${theme.mode} ${ui.variable} ${prose.variable}`}
+			style={vars as React.CSSProperties}
+			suppressHydrationWarning
+		>
 			<body className="min-h-dvh antialiased">
 			<I18nProvider initialLanguage={language}>
 			{/* The notification channel rides OUTSIDE everything: sidebar, dock,
 				 and pages all subscribe as the polls retire (push S3, 2026-10-02). */}
 			<ServerEventsProvider>
-				<AppearanceProvider>
-					<SidebarProvider>
-						<ActivityProvider>
-							<AppShell>{children}</AppShell>
-						</ActivityProvider>
-					</SidebarProvider>
-				</AppearanceProvider>
+				<PluginsProvider>
+					<AppearanceProvider initialAppearance={appearance} initialTheme={theme}>
+						<SidebarProvider>
+							<ActivityProvider>
+								<AppShell>{children}</AppShell>
+							</ActivityProvider>
+						</SidebarProvider>
+					</AppearanceProvider>
+				</PluginsProvider>
 			</ServerEventsProvider>
 			{/* Auto-update banner (Wave C): fixed card, Electron-only pushes. */}
 			<UpdateBanner />

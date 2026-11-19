@@ -1,13 +1,15 @@
 "use client";
 
-import { CheckIcon, CircleX } from "lucide-react";
+import { CircleX } from "lucide-react";
 import type { PdfResult, ResearchResult, SubagentArtifactData } from "@/src/core";
-import type { LhViewMessage } from "@/src/core";
+import type { LhViewMessage, PluginBackgroundResult, SubagentResultMeta } from "@/src/core";
 import { isSubagentFailure } from "@/src/core";
 import { DemoOutputCard } from "@/components/artifacts/demo-card";
 import { PdfBriefCard, ResearchBriefCard } from "@/components/artifacts/job-card";
 import { VisualOutputCard } from "@/components/artifacts/visual-card";
 import { useT } from "@/components/i18n";
+import { PluginWorkerCard } from "@/components/artifacts/plugin-worker-card";
+import { WorkerResultDetails } from "@/components/artifacts/worker-result-presentation";
 
 /**
  * The sub-agent result delivery card (contracts.ts "THE ASYNC PROTOCOL" §4).
@@ -25,6 +27,8 @@ import { useT } from "@/components/i18n";
  *   demo / visual — the artifact itself (sandboxed iframe / sanitized SVG).
  *     The sub-agent's verification notes are model-facing glue and do NOT
  *     render; only a failure note does.
+ *   plugin — the separate later task outcome, with an optional registered
+ *     tool renderer and a persisted readable fallback (the call keeps its ack).
  */
 export function SubagentSteerCard({ message }: { message: LhViewMessage }) {
 	const t = useT();
@@ -35,8 +39,16 @@ export function SubagentSteerCard({ message }: { message: LhViewMessage }) {
 	// metadata, is the marker) — a quiet chip, mirroring the complete-badge.
 	if (!data) {
 		const aborted = message.parts.find((p) => p.type === "data-subagent-aborted") as
-			| { data?: { kind?: string } }
+			| { data?: { kind?: string; failure?: string } }
 			| undefined;
+		// Recovery/delivery failures share this marker family, but are not
+		// learner aborts and do not invent an outcome for an unreadable task.
+		if (typeof aborted?.data?.failure === "string") return (
+			<div data-testid="job-delivery-failure" role="alert" className="space-y-1 rounded-xl border bg-card p-4 text-sm">
+				<p className="font-medium">Background job recovery/delivery failed</p>
+				<p className="whitespace-pre-wrap break-words text-muted-foreground">{aborted.data.failure}</p>
+			</div>
+		);
 		if (aborted?.data) return <AbortedBadge kind={aborted.data.kind ?? "job"} />;
 		return (
 				<div className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
@@ -45,6 +57,10 @@ export function SubagentSteerCard({ message }: { message: LhViewMessage }) {
 		);
 	}
 	switch (data.kind) {
+		case "plugin": {
+			const meta = (message.metadata as { subagentResult?: SubagentResultMeta } | undefined)?.subagentResult;
+			return <PluginWorkerCard result={data.result as PluginBackgroundResult} toolCallId={meta?.toolCallId ?? ""} />;
+		}
 		case "research":
 			return isSubagentFailure("research", data.result as ResearchResult) ? (
 				<ResearchBriefCard output={data.result} />
@@ -88,9 +104,7 @@ function PdfCompleteBadge({ result }: { result: PdfResult }) {
 	// the ?? is runtime tolerance for pre-split persisted steers.
 	const readPages = result.pagesRead ?? result.pagesConsulted;
 	return (
-		<details data-testid="pdf-complete-badge" className="group w-full text-xs text-muted-foreground">
-			<summary className="flex cursor-pointer select-none list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
-				<CheckIcon className="size-3.5" />
+		<WorkerResultDetails testId="pdf-complete-badge" heading={<>
 				<span className="font-medium uppercase tracking-wide">PDF</span>
 				<span>{t("artifacts.steer.pdfComplete")}</span>
 				{readPages.length > 0 && (
@@ -100,13 +114,9 @@ function PdfCompleteBadge({ result }: { result: PdfResult }) {
 						})}
 					</span>
 				)}
-				<span className="ml-1 text-xs text-muted-foreground/70 group-open:hidden">{t("artifacts.steer.viewBrief")}</span>
-				<span className="ml-1 hidden text-xs text-muted-foreground/70 group-open:inline">{t("artifacts.steer.hideBrief")}</span>
-			</summary>
-			<div className="mt-2">
-				<PdfBriefCard output={result} />
-			</div>
-		</details>
+			</>}>
+			<PdfBriefCard output={result} />
+		</WorkerResultDetails>
 	);
 }
 
@@ -119,18 +129,12 @@ function ResearchCompleteBadge({ result }: { result: ResearchResult }) {
 	const t = useT();
 	const n = result.sources.length;
 	return (
-		<details data-testid="research-complete-badge" className="group w-full text-xs text-muted-foreground">
-			<summary className="flex cursor-pointer select-none list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
-				<CheckIcon className="size-3.5" />
+		<WorkerResultDetails testId="research-complete-badge" heading={<>
 				<span className="font-medium uppercase tracking-wide">{t("artifacts.steer.research")}</span>
 				<span>{t("artifacts.steer.researchComplete")}</span>
-				{n > 0 && <span>{t(n === 1 ? "artifacts.steer.sources.one" : "artifacts.steer.sources.other", { n })}</span>}
-				<span className="ml-1 text-xs text-muted-foreground/70 group-open:hidden">{t("artifacts.steer.viewBrief")}</span>
-				<span className="ml-1 hidden text-xs text-muted-foreground/70 group-open:inline">{t("artifacts.steer.hideBrief")}</span>
-			</summary>
-			<div className="mt-2">
-				<ResearchBriefCard output={result} />
-			</div>
-		</details>
+				{n > 0 && <span>{t("artifacts.steer.sources.other", { n })}</span>}
+			</>}>
+			<ResearchBriefCard output={result} />
+		</WorkerResultDetails>
 	);
 }

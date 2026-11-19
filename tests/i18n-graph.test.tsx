@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_RENDER_SETTINGS } from "../src/core/render-settings.ts";
+import { InteractionLayersProvider } from "../components/interaction-layers.tsx";
 import { I18nProvider } from "../components/i18n.tsx";
 import { GraphChromeRow } from "../components/graph-view.tsx";
 import { DeleteNodeBody } from "../components/delete-node-dialog.tsx";
@@ -54,7 +55,7 @@ const surfaces = (
 
 describe("graph surface i18n", () => {
 	it("renders Spanish under the provider", () => {
-		const html = renderToStaticMarkup(<I18nProvider initialLanguage="es">{surfaces}</I18nProvider>);
+		const html = renderToStaticMarkup(<InteractionLayersProvider><I18nProvider initialLanguage="es">{surfaces}</I18nProvider></InteractionLayersProvider>);
 		assert.ok(html.includes('placeholder="Buscar nodos…"'));
 		assert.ok(html.includes("Ningún nodo coincide."));
 		assert.ok(html.includes("Importar notas…"));
@@ -76,7 +77,7 @@ describe("graph surface i18n", () => {
 	});
 
 	it("renders English without a provider", () => {
-		const html = renderToStaticMarkup(surfaces);
+		const html = renderToStaticMarkup(<InteractionLayersProvider>{surfaces}</InteractionLayersProvider>);
 		assert.ok(html.includes('placeholder="Search nodes…"'));
 		assert.ok(html.includes("No matching nodes."));
 		assert.ok(html.includes("Delete 3 nodes?"));

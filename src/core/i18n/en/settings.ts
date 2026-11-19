@@ -223,7 +223,7 @@ export const settings = {
 	"settings.claudeCode.verifyNotice": "Verify AI claims independently—they may be inaccurate, incomplete, misleading, or outdated.",
 
 	"settings.agent.cacheRetention.label": "Cache retention",
-	"settings.agent.cacheRetention.hint": "Controls the cache-retention preference sent to Pi.",
+	"settings.agent.cacheRetention.hint": "Controls the cache-retention preference sent to Pi. Setting it does not guarantee a cache hit.",
 	"settings.agent.advanced.show": "Show advanced settings",
 	"settings.agent.advanced.hide": "Hide advanced settings",
 } as const;

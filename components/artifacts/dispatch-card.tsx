@@ -20,7 +20,7 @@ import { useT } from "@/components/i18n";
  *                 itself arrives in the steer message right below, so the
  *                 box must not duplicate it.
  */
-const KIND_LABEL: Record<JobKind, TranslationKey> = {
+const KIND_LABEL: Record<Exclude<JobKind, "plugin">, TranslationKey> = {
 	research: "artifacts.dispatch.kind.research",
 	demo: "artifacts.dispatch.kind.demo",
 	visual: "artifacts.dispatch.kind.visual",
@@ -31,7 +31,7 @@ export function DispatchCard({ toolCallId, kind }: { toolCallId: string; kind: J
 	const t = useT();
 	const jobs = useContext(JobsContext);
 	const job = jobs.find((j) => j.toolCallId === toolCallId) ?? null;
-	const label = t(KIND_LABEL[kind]);
+	const label = kind === "plugin" ? job?.plugin?.label || job?.plugin?.toolName || "Plugin worker" : t(KIND_LABEL[kind]);
 
 	if (!job || job.status === "running") {
 		return <DispatchActivityCard job={job} label={label} />;
@@ -66,7 +66,7 @@ export function DispatchCard({ toolCallId, kind }: { toolCallId: string; kind: J
 			className="flex items-center gap-2 text-xs text-muted-foreground"
 			data-testid="dispatch-settled"
 		>
-			{failed ? <XIcon className="size-3.5 text-red-500" /> : <CheckIcon className="size-3.5" />}
+			{failed ? <XIcon className="size-3.5 text-error" /> : <CheckIcon className="size-3.5" />}
 			<span className="font-medium uppercase tracking-wide">{label}</span>
 			<span>{failed ? t("artifacts.status.failed") : t("artifacts.dispatch.delivered")}</span>
 		</div>

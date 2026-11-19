@@ -60,6 +60,7 @@ export const nav: Record<keyof typeof en, string> = {
 	"nav.summary.importedNotes.one": "{n} nota importada",
 	"nav.summary.importedNotes.other": "{n} notas importadas",
 	"nav.summary.empty": "Aún no hay nada aquí — importa notas para empezar a construir el grafo.",
+	"nav.summary.emptyHint": "Adjunta tu material con el clip o arrastrando y soltando.",
 
 	"nav.minimal.chains": "Cadenas",
 	"nav.minimal.chains.hint": "Todas las cadenas de razonamiento",
@@ -153,4 +154,5 @@ export const nav: Record<keyof typeof en, string> = {
 	"nav.kbd.question-prev-row": "Pregunta · fila anterior",
 	"nav.kbd.question-pick-row": "Pregunta · elegir fila",
 	"nav.kbd.question-submit": "Pregunta · enviar",
+	"nav.kbd.toggle-question-thread": "Alternar conversación lateral",
 };

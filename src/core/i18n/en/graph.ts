@@ -19,9 +19,9 @@ export const graph = {
 	"graph.chrome.noMatch": "No matching nodes.",
 	"graph.chrome.chainsHint": "Every reasoning chain",
 	"graph.chrome.chains": "Chains",
-	"graph.chrome.importHint": "Import notes into the graph",
-	"graph.chrome.importing": "Importing…",
-	"graph.chrome.import": "Import notes…",
+	"graph.chrome.importHint": "Extract files into the graph",
+	"graph.chrome.importing": "Extracting…",
+	"graph.chrome.import": "Extract files…",
 
 	// Pipeline costs
 	"graph.costs.hint": "Graph costs — click for details",

@@ -58,7 +58,8 @@ export const nav = {
 	"nav.summary.practiceSessions.other": "{n} practice sessions",
 	"nav.summary.importedNotes.one": "{n} imported note",
 	"nav.summary.importedNotes.other": "{n} imported notes",
-	"nav.summary.empty": "Nothing here yet — import notes to begin building the graph.",
+	"nav.summary.empty": "Start a session to begin learning.",
+	"nav.summary.emptyHint": "Attach your material with the paperclip or drag and drop.",
 
 	"nav.minimal.chains": "Chains",
 	"nav.minimal.chains.hint": "Every reasoning chain",
@@ -152,4 +153,5 @@ export const nav = {
 	"nav.kbd.question-prev-row": "Question · previous row",
 	"nav.kbd.question-pick-row": "Question · pick row",
 	"nav.kbd.question-submit": "Question · submit",
+	"nav.kbd.toggle-question-thread": "Question · ask for a nudge (side thread)",
 } as const;
