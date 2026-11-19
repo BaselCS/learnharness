@@ -5,6 +5,7 @@
  */
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { describe, it } from "node:test";
 import { APP_LANGUAGES, getTextDirection, isAppLanguage, pickLocalized } from "../src/core/i18n.ts";
 import { FACTORY_SETTINGS, sanitizeUserSettings } from "../src/core/settings.ts";
@@ -88,5 +89,20 @@ describe("getTextDirection", () => {
 		assert.equal(getTextDirection("12345", "rtl"), "rtl");
 		assert.equal(getTextDirection(undefined, "rtl"), "rtl");
 		assert.equal(getTextDirection(null, "ltr"), "ltr");
+	});
+});
+
+describe("RTL prose BiDi rules (globals.css)", () => {
+	it("never sets unicode-bidi: plaintext on [dir='rtl'] block containers (prevents LTR flip when Arabic sentences start with English terms like 'K-Means في صيغته القياسية (خوارزمية Lloyd)...')", () => {
+		const css = fs.readFileSync("app/globals.css", "utf-8").replace(/\/\*[\s\S]*?\*\//g, "");
+		assert.ok(
+			!css.includes("unicode-bidi: plaintext"),
+			"unicode-bidi: plaintext must not override [dir='rtl'] paragraph base direction on Arabic sentences starting with Latin terms",
+		);
+		assert.match(
+			css,
+			/\[dir="rtl"\]\s+\.lh-prose\s+:is\(p,\s*div,\s*li,\s*h1,\s*h2,\s*h3,\s*h4,\s*h5,\s*h6\)/,
+			"RTL prose block elements keep text-align: start under [dir='rtl']",
+		);
 	});
 });

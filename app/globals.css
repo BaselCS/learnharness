@@ -194,9 +194,12 @@ body {
 	line-height: var(--lh-prose-leading);
 }
 
-/* BiDi / RTL auto-detection for Arabic mixed with English — scoped to [dir="rtl"] */
+/* BiDi / RTL layout for Arabic mixed with English — scoped to [dir="rtl"].
+   Never use unicode-bidi: plaintext on block containers: UAX #9 P2/P3
+   checks only the first strong character, so Arabic sentences starting
+   with an English term (e.g. "K-Means في صيغته القياسية (خوارزمية Lloyd)...")
+   get flipped to LTR base direction while right-aligned. */
 [dir="rtl"] body {
-	unicode-bidi: plaintext;
 	text-align: start;
 }
 
@@ -204,8 +207,7 @@ body {
 	text-align: start;
 }
 
-[dir="rtl"] .lh-prose :is(p, div, h1, h2, h3, h4, h5, h6) {
-	unicode-bidi: plaintext;
+[dir="rtl"] .lh-prose :is(p, div, li, h1, h2, h3, h4, h5, h6) {
 	text-align: start;
 }
 
@@ -261,7 +263,6 @@ body {
 [dir="rtl"] [data-streamdown="mermaid"] svg foreignObject span,
 [dir="rtl"] .mermaid svg .nodeLabel {
 	direction: rtl !important;
-	unicode-bidi: plaintext !important;
 	text-align: center !important;
 }
 [dir="rtl"] [data-streamdown="mermaid"] svg .nodeLabel span:not([class*="node"]),
