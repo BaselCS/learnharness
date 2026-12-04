@@ -42,6 +42,7 @@ import { useLanguage, useT } from "@/components/i18n";
 import { SettingsGroup } from "./controls.tsx";
 import { SubscriptionConnections } from "./subscription-connections.tsx";
 import { ClaudeCodeInstallationStatus } from "./claude-code-status.tsx";
+import { AntigravityInstallationStatus } from "./antigravity-status.tsx";
 import { ProviderMenuList } from "./model-menu.tsx";
 import { useInteractionLayer, useInteractionLayers, useOptionalInteractionLayers } from "@/components/interaction-layers";
 import { isInteractionScopeEligible } from "@/components/plugin-input-focus";
@@ -604,6 +605,7 @@ export function KeysSection({
 
 			<SettingsGroup label={t("settings.keys.group.externalCli")} testid="group-external-cli">
 				<ClaudeCodeInstallationStatus />
+				<AntigravityInstallationStatus />
 			</SettingsGroup>
 
 			{(["dictation", "search"] as const).map((group) => <SettingsGroup key={group} label={t(group === "dictation" ? "settings.keys.group.dictation" : "settings.keys.group.search")} testid={`group-${group}`}>
