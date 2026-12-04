@@ -305,7 +305,7 @@ export function ThinkingCard({ data }: { data: PracticeThinkingData }) {
 	// The unified row (owner rounds, 2026-10-05): one style, one label —
 	// 50%-italic quote block on expand. Legacy records' commit flag is
 	// deliberately unread (one lane now). A TRANSCRIPT row (owner round,
-	// 2026-10-07): full-width band + rail, arriving expanded.
+	// 2026-10-07): full-width band + rail.
 	const t = useT();
-	return <ThinkingBlock testId="thinking-card" label={t("artifacts.practice.yourThinking")} text={data.text} images={data.images} defaultOpen />;
+	return <ThinkingBlock testId="thinking-card" label={t("artifacts.practice.yourThinking")} text={data.text} images={data.images} />;
 }

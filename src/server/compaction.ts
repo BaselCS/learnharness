@@ -86,7 +86,6 @@ async function subagentSummarizer(prompt: string, engine: PiEngine, language?: A
 		prompt,
 		engine,
 		systemPrompt: pickLocalized(SUMMARIZER_SYSTEM_PROMPT, language),
-		maxTurns: 1,
 		// Operational work for the foreground conversation, not a worker task.
 		bypassWorkerRequestAdmission: true,
 		onUsage: (u) => {
@@ -239,15 +238,21 @@ async function compact(deps: CompactionDeps, chatId: string): Promise<void> {
 	const summaryMessages = priorSummary
 		? span.filter((m) => m.role !== "custom" || m.customType !== "compaction")
 		: span;
-	const spanText = serializeForSummary(summaryMessages);
-	const fullSpan = priorSummary ? `[SYSTEM NOTE — prior compaction summary, still authoritative where not superseded]\n${priorSummary}\n\n${spanText}` : spanText;
+	let prompt: string;
+	try {
+		const spanText = serializeForSummary(summaryMessages);
+		const fullSpan = priorSummary ? `[SYSTEM NOTE — prior compaction summary, still authoritative where not superseded]\n${priorSummary}\n\n${spanText}` : spanText;
 
-	const prompt = buildCompactionPrompt({
-		spanText: fullSpan,
-		planTreeText: planTreeToText(record.tree, messages),
-		kind: deps.kind,
-		language: deps.language,
-	});
+		prompt = buildCompactionPrompt({
+			spanText: fullSpan,
+			planTreeText: planTreeToText(record.tree, messages),
+			kind: deps.kind,
+			language: deps.language,
+		});
+	} catch (err) {
+		console.error(`[chat ${chatId}] compaction failed:`, err);
+		return;
+	}
 
 	emit("compaction-changed", { chatId, running: true });
 	try {
