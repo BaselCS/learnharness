@@ -7,9 +7,11 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { buildAcpSystemPrompt, isLearnHarnessPermissionRequest } from "../src/agent/antigravity/acp-agent.ts";
 import { AcpClient } from "../src/agent/antigravity/acp-client.ts";
 import { resolveAntigravityBinary } from "../src/agent/antigravity/binary.ts";
-import { inspectAntigravityInstallation } from "../src/agent/antigravity/installation.ts";
+import { ConcurrencySemaphore } from "../src/agent/antigravity/concurrency.ts";
+import { assertAntigravityMinimumVersion, clearAntigravityVersionCache, inspectAntigravityInstallation } from "../src/agent/antigravity/installation.ts";
 import { createDirectMcpServer } from "../src/agent/antigravity/mcp-server.ts";
-import { ANTIGRAVITY_MODELS, toAcpModelId } from "../src/agent/antigravity/provider.ts";
+import { clearDiscoveredAntigravityModels, parseDiscoveredAcpModels, recordDiscoveredAcpModels } from "../src/agent/antigravity/models-discovery.ts";
+import { ANTIGRAVITY_MODELS, getAntigravityModels, toAcpModelId } from "../src/agent/antigravity/provider.ts";
 import { hasNonEmptyPromptBlocks, toAcpPromptBlocks } from "../src/agent/antigravity/transcript.ts";
 import { needsSendToUser, sendToUserApplies } from "../src/agent/tools/send-to-user.ts";
 import { ANTIGRAVITY_MINIMUM_VERSION, ANTIGRAVITY_PROVIDER } from "../src/core/contracts/antigravity.ts";
@@ -73,11 +75,20 @@ test("toAcpPromptBlocks preserves text and images", () => {
 	]);
 });
 
-test("isLearnHarnessPermissionRequest approves only mcp_learnharness_* tools", () => {
+test("isLearnHarnessPermissionRequest strictly approves only declared mcp_learnharness_* tools and active session", () => {
 	assert.equal(isLearnHarnessPermissionRequest({ toolCall: { name: "mcp_learnharness_ask_user_question" } }), true);
-	assert.equal(isLearnHarnessPermissionRequest({ toolCall: { title: "Run mcp_learnharness_probe" } }), true);
+	// Spoofing via display title must be rejected.
+	assert.equal(isLearnHarnessPermissionRequest({ toolCall: { name: "run_command", title: "Run mcp_learnharness_probe" } }), false);
+	assert.equal(isLearnHarnessPermissionRequest({ toolCall: { title: "Run mcp_learnharness_probe" } }), false);
 	assert.equal(isLearnHarnessPermissionRequest({ toolCall: { name: "ls" } }), false);
-	assert.equal(isLearnHarnessPermissionRequest({ toolCall: { name: "run_command", title: "Run shell" } }), false);
+
+	const scope = {
+		allowedToolNames: new Set(["mcp_learnharness_quiz"]),
+		activeSessionId: "sess-1",
+	};
+	assert.equal(isLearnHarnessPermissionRequest({ sessionId: "sess-1", toolCall: { name: "mcp_learnharness_quiz" } }, scope), true);
+	assert.equal(isLearnHarnessPermissionRequest({ sessionId: "sess-1", toolCall: { name: "mcp_learnharness_probe" } }, scope), false);
+	assert.equal(isLearnHarnessPermissionRequest({ sessionId: "sess-2", toolCall: { name: "mcp_learnharness_quiz" } }, scope), false);
 });
 
 test("AcpClient replies to session/request_permission for both string and numeric JSON-RPC ids", async () => {
@@ -290,4 +301,144 @@ test("createDirectMcpServer serializes concurrent tools/call executions in arriv
 	} finally {
 		await server.close();
 	}
+});
+
+test("resolveAntigravityBinary honors LH_ANTIGRAVITY_BIN override and fails closed if invalid", () => {
+	const customPath = "/custom/agy";
+	const found = resolveAntigravityBinary({
+		env: { LH_ANTIGRAVITY_BIN: customPath, PATH: "/usr/local/bin" },
+		platform: "linux",
+		homeDir: "/home/dev",
+		isExecutable: (p) => p === customPath || p === "/usr/local/bin/agy",
+	});
+	assert.equal(found, customPath);
+
+	const invalid = resolveAntigravityBinary({
+		env: { LH_ANTIGRAVITY_BIN: "/missing/agy", PATH: "/usr/local/bin" },
+		platform: "linux",
+		homeDir: "/home/dev",
+		isExecutable: (p) => p === "/usr/local/bin/agy",
+	});
+	assert.equal(invalid, null);
+});
+
+test("AcpClient.close ends stdin first and escalates directly to SIGKILL without SIGTERM", async () => {
+	const stdin = new PassThrough();
+	const stdout = new PassThrough();
+	const stderr = new PassThrough();
+	const killSignals: Array<string | number | undefined> = [];
+	let stdinEnded = false;
+	stdin.on("finish", () => {
+		stdinEnded = true;
+	});
+	const child = Object.assign(new EventEmitter(), {
+		stdin,
+		stdout,
+		stderr,
+		kill: (sig?: string | number) => {
+			killSignals.push(sig);
+			return true;
+		},
+	}) as unknown as ChildProcessWithoutNullStreams;
+
+	const client = new AcpClient(child);
+	client.close({ force: true });
+	assert.equal(killSignals.length, 0, "must not send SIGTERM synchronously");
+
+	await new Promise((r) => setTimeout(r, 80));
+	assert.equal(stdinEnded, true);
+	assert.deepEqual(killSignals, ["SIGKILL"]);
+});
+
+test("assertAntigravityMinimumVersion throws on outdated CLI and caches per binary", async () => {
+	clearAntigravityVersionCache();
+	let calls = 0;
+	await assert.rejects(
+		() => assertAntigravityMinimumVersion(
+			() => "/bin/agy-old",
+			async () => {
+				calls++;
+				return "1.4.0\n";
+			},
+		),
+		/requires an update/,
+	);
+	assert.equal(calls, 1);
+
+	// Cached failure for same binary does not re-spawn version check.
+	await assert.rejects(
+		() => assertAntigravityMinimumVersion(
+			() => "/bin/agy-old",
+			async () => {
+				calls++;
+				return "1.4.0\n";
+			},
+		),
+		/requires an update/,
+	);
+	assert.equal(calls, 1);
+
+	const okBinary = await assertAntigravityMinimumVersion(
+		() => "/bin/agy-new",
+		async () => "1.5.20\n",
+	);
+	assert.equal(okBinary, "/bin/agy-new");
+	clearAntigravityVersionCache();
+});
+
+test("parseDiscoveredAcpModels and recordDiscoveredAcpModels dynamically extend catalog and toAcpModelId", () => {
+	clearDiscoveredAntigravityModels();
+	try {
+		const parsed = parseDiscoveredAcpModels(
+			[
+				{ modelId: "gemini-5-nova-low", name: "Gemini 5 Nova (Low)" },
+				{ modelId: "gemini-5-nova-medium", name: "Gemini 5 Nova (Medium)" },
+				{ modelId: "gemini-5-nova-high", name: "Gemini 5 Nova (High)" },
+				{ modelId: "gemini-5-nova-xhigh", name: "Gemini 5 Nova (XHigh)" },
+			],
+			ANTIGRAVITY_MODELS,
+		);
+		assert.equal(parsed.length, 1);
+		assert.equal(parsed[0]?.id, "gemini-5-nova");
+		assert.equal(parsed[0]?.name, "Gemini 5 Nova");
+
+		recordDiscoveredAcpModels(
+			[
+				{ modelId: "gemini-5-nova-low", name: "Gemini 5 Nova (Low)" },
+				{ modelId: "gemini-5-nova-high", name: "Gemini 5 Nova (High)" },
+			],
+			ANTIGRAVITY_MODELS,
+		);
+		assert.ok(getAntigravityModels().some((m) => m.id === "gemini-5-nova"));
+		assert.equal(toAcpModelId("gemini-5-nova", "high"), "gemini-5-nova-high");
+		assert.equal(toAcpModelId("gemini-5-nova", "xhigh"), "gemini-5-nova-high");
+	} finally {
+		clearDiscoveredAntigravityModels();
+	}
+});
+
+test("ConcurrencySemaphore enforces FIFO limit and cleans up aborted waiters", async () => {
+	const sem = new ConcurrencySemaphore(1);
+	const release1 = await sem.acquire();
+	assert.equal(sem.activeCount, 1);
+
+	const ac = new AbortController();
+	const abortedWaiter = sem.acquire(ac.signal);
+	const order: string[] = [];
+	const waiter2 = sem.acquire().then((rel) => {
+		order.push("waiter2");
+		return rel;
+	});
+	assert.equal(sem.pendingCount, 2);
+
+	ac.abort();
+	await assert.rejects(() => abortedWaiter, /aborted/);
+	assert.equal(sem.pendingCount, 1);
+
+	release1();
+	const release2 = await waiter2;
+	assert.deepEqual(order, ["waiter2"]);
+	release2();
+	assert.equal(sem.activeCount, 0);
+	assert.equal(sem.pendingCount, 0);
 });

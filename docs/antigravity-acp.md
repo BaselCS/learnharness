@@ -18,13 +18,14 @@ LearnHarness integrates with Google Antigravity strictly as a **third-party ACP 
 ## 2. Exact Runtime Behavior
 
 ### Process Launch (`src/agent/antigravity/acp-agent.ts`)
-* **Executable discovery (`src/agent/antigravity/binary.ts`):** Locates `agy.exe` (Windows) or `agy` (POSIX) on `PATH` or standard install directories (`%LOCALAPPDATA%\agy\bin`, `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`). Direct `spawn()` with no shell (`windowsHide: true`).
+* **Executable discovery (`src/agent/antigravity/binary.ts`):** Supports explicit `LH_ANTIGRAVITY_BIN` override (fail-closed if invalid), otherwise locates `agy.exe` (Windows) or `agy` (POSIX) on `PATH` or standard install directories (`%LOCALAPPDATA%\agy\bin`, `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`). Direct `spawn()` with no shell (`windowsHide: true`).
 * **Exact command & flags:**
   ```text
-  agy acp --stdio --include-default-customizations=false --sandbox
+  agy acp --stdio --process-per-session --include-default-customizations=false --sandbox
   ```
-* **Scoped ACP permissions:** Handles `session/request_permission` by approving only `mcp_learnharness_*` tool calls and declining unintended built-in shell/filesystem tools.
-* **Persistent per-chat sessions:** Keeps one live `agy acp` session per `chatId` (15-minute idle expiry, reset automatically on phase/tool/system-prompt changes) so follow-up learner turns send only new delta messages and preserve prompt caching.
+* **Scoped ACP permissions:** Handles `session/request_permission` by strictly matching `toolCall.name` against declared `mcp_learnharness_*` tools and the active `sessionId` (never trusting display titles) and declining unintended built-in shell/filesystem tools.
+* **Persistent per-chat sessions & clean shutdown:** Keeps one live `agy acp` session per `chatId` (15-minute idle expiry, reset automatically on phase/tool/system-prompt changes, with graceful cold-start fallback if in-place `session/set_model` fails). Shutdown closes `stdin` first (400ms grace / 50ms forced) and escalates directly to `SIGKILL` without `SIGTERM`, with process `SIGINT`/`SIGTERM`/`exit` cleanup hooks.
+* **Dynamic model discovery & background concurrency:** Records `models.availableModels` from `session/new` to dynamically extend the model catalog and thinking-level mapping (with bundled fallbacks), and gates background tool-free `stream.ts` invocations via a FIFO `ConcurrencySemaphore` (`AGY_MAX_CONCURRENCY`, default `2`).
 * **Working directory:** Fresh empty temporary directory (`lh-agy-acp-*` under `os.tmpdir()`), deleted when the session closes.
 * **Environment:** `externalCliEnv()` (`src/core/auth-env.ts`), which strips API keys injected by LearnHarness's own key store and leaves the user's native OS/CLI environment untouched.
 * **Version probe (`src/agent/antigravity/installation.ts`):** Settings → Providers → External CLI only runs `agy --version` (5s timeout, no auth or model calls). Minimum required version: `1.5.16`.

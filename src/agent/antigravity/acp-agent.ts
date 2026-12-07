@@ -11,14 +11,18 @@ import { externalCliEnv } from "../../core/auth-env.ts";
 import { newMessageId, SEND_TO_USER_TOOL, toLlmMessages, type LhMessage } from "../../core/native-messages.ts";
 import { QUESTION_TOOLS } from "../../core/pending.ts";
 import { AcpClient, type AcpPromptResult, type AcpSessionUpdate } from "./acp-client.ts";
-import { getAntigravityBinary } from "./binary.ts";
+import { assertAntigravityMinimumVersion } from "./installation.ts";
 import { AntigravityError } from "./constants.ts";
 import { ACP_MCP_SERVER_NAME, createDirectMcpServer, type DirectMcpServer } from "./mcp-server.ts";
-import { toAcpModelId } from "./provider.ts";
+import { recordDiscoveredAcpModels, type AcpAvailableModel } from "./models-discovery.ts";
+import { ANTIGRAVITY_MODELS, toAcpModelId } from "./provider.ts";
 import { hasNonEmptyPromptBlocks, toAcpPromptBlocks } from "./transcript.ts";
 
 export type RunAcpBinaryOptions = { cwd: string; env: NodeJS.ProcessEnv };
-export type RunAcpBinary = (args: string[], options: RunAcpBinaryOptions) => ChildProcessWithoutNullStreams | null;
+export type RunAcpBinary = (
+	args: string[],
+	options: RunAcpBinaryOptions,
+) => ChildProcessWithoutNullStreams | null | Promise<ChildProcessWithoutNullStreams | null>;
 
 const SESSION_IDLE_MS = 15 * 60_000;
 
@@ -31,8 +35,8 @@ const STOP_REASONS: Record<string, StopReason> = {
 	cancelled: "aborted",
 };
 
-function defaultRunAcp(args: string[], options: RunAcpBinaryOptions): ChildProcessWithoutNullStreams | null {
-	const binary = getAntigravityBinary();
+async function defaultRunAcp(args: string[], options: RunAcpBinaryOptions): Promise<ChildProcessWithoutNullStreams | null> {
+	const binary = await assertAntigravityMinimumVersion();
 	if (!binary) return null;
 	return spawn(binary, args, {
 		cwd: options.cwd,
@@ -80,17 +84,31 @@ function latestCompactionId(messages: readonly AgentMessage[]): string | null {
 	return null;
 }
 
+export type PermissionScope = {
+	allowedToolNames?: ReadonlySet<string>;
+	activeSessionId?: string | null;
+};
+
 /**
- * Scope ACP permission requests to LearnHarness's own MCP server tools so
- * `agy acp` stays focused on tutoring tools and declines unintended built-in
- * shell/filesystem actions.
+ * Scope ACP permission requests strictly to LearnHarness's own declared MCP
+ * tools and active session ID. Never trust display titles, which could allow
+ * built-in shell/filesystem tools to spoof approval.
  */
-export function isLearnHarnessPermissionRequest(params: Record<string, unknown>): boolean {
-	const toolCall = params.toolCall as { name?: unknown; title?: unknown } | undefined;
+export function isLearnHarnessPermissionRequest(
+	params: Record<string, unknown>,
+	scope?: PermissionScope,
+): boolean {
+	if (scope?.activeSessionId && typeof params.sessionId === "string" && params.sessionId !== scope.activeSessionId) {
+		return false;
+	}
+	const toolCall = params.toolCall as { name?: unknown } | undefined;
 	const name = typeof toolCall?.name === "string" ? toolCall.name : "";
-	const title = typeof toolCall?.title === "string" ? toolCall.title : "";
 	const prefix = `mcp_${ACP_MCP_SERVER_NAME}_`;
-	return name.startsWith(prefix) || title.includes(prefix);
+	if (!name.startsWith(prefix)) return false;
+	if (scope?.allowedToolNames) {
+		return scope.allowedToolNames.has(name);
+	}
+	return true;
 }
 
 /**
@@ -125,12 +143,13 @@ interface LiveAcpChatSession {
 	acpModelId: string;
 	systemPrompt: string;
 	toolSignature: string;
+	allowedToolNames: Set<string>;
 	syncedMessageCount: number;
 	lastSyncedMessageId: string | null;
 	compactionId: string | null;
 	latestContextWindow: number | undefined;
 	idleTimer: ReturnType<typeof setTimeout> | null;
-	cleanup: () => Promise<void>;
+	cleanup: (force?: boolean) => Promise<void>;
 }
 
 function findWarmDeltaStart(messages: readonly AgentMessage[], session: LiveAcpChatSession): number | null {
@@ -147,9 +166,34 @@ function findWarmDeltaStart(messages: readonly AgentMessage[], session: LiveAcpC
 }
 
 const LIVE_SESSIONS_KEY = Symbol.for("lh.antigravity.live-acp-sessions");
-const globalSessions = globalThis as typeof globalThis & { [LIVE_SESSIONS_KEY]?: Map<string, LiveAcpChatSession> };
+const SHUTDOWN_HOOKS_KEY = Symbol.for("lh.antigravity.shutdown-hooks");
+const globalSessions = globalThis as typeof globalThis & {
+	[LIVE_SESSIONS_KEY]?: Map<string, LiveAcpChatSession>;
+	[SHUTDOWN_HOOKS_KEY]?: boolean;
+};
 const liveChatSessions: Map<string, LiveAcpChatSession> = globalSessions[LIVE_SESSIONS_KEY]
 	?? (globalSessions[LIVE_SESSIONS_KEY] = new Map<string, LiveAcpChatSession>());
+
+export async function closeAllLiveAcpSessions(force = false): Promise<void> {
+	const sessions = [...liveChatSessions.values()];
+	liveChatSessions.clear();
+	await Promise.allSettled(sessions.map((session) => session.cleanup(force)));
+}
+
+function ensureProcessShutdownHooks(): void {
+	if (globalSessions[SHUTDOWN_HOOKS_KEY]) return;
+	globalSessions[SHUTDOWN_HOOKS_KEY] = true;
+	const cleanupAll = () => {
+		for (const session of liveChatSessions.values()) {
+			clearSessionIdleTimer(session);
+			session.client.close({ force: true });
+		}
+		liveChatSessions.clear();
+	};
+	process.once("exit", cleanupAll);
+	process.once("SIGINT", cleanupAll);
+	process.once("SIGTERM", cleanupAll);
+}
 
 function clearSessionIdleTimer(session: LiveAcpChatSession): void {
 	if (session.idleTimer) {
@@ -232,7 +276,7 @@ export function createAcpFrontendAgent(
 					if (activeClient && activeSessionId) {
 						activeClient.notify("session/cancel", { sessionId: activeSessionId });
 					}
-					activeClient?.close();
+					activeClient?.close({ force: true });
 				};
 			}
 
@@ -373,11 +417,27 @@ export function createAcpFrontendAgent(
 									&& deltaStart !== null;
 								if (compatible) {
 									clearSessionIdleTimer(existing);
-									liveSession = existing;
-									reusedSession = true;
-									warmDeltaStart = deltaStart;
-									latestContextWindow = existing.latestContextWindow;
-									existing.mcpServer?.updateHandlers(tools, mcpCallbacks);
+									if (existing.acpModelId !== acpModelId) {
+										try {
+											await existing.client.request("session/set_model", {
+												sessionId: existing.sessionId,
+												modelId: acpModelId,
+											});
+											existing.acpModelId = acpModelId;
+										} catch {
+											// Model switch failed on warm session: fall back cleanly to a fresh session.
+											liveChatSessions.delete(chatId);
+											await existing.cleanup(true);
+											liveSession = null;
+										}
+									}
+									if (liveChatSessions.get(chatId) === existing) {
+										liveSession = existing;
+										reusedSession = true;
+										warmDeltaStart = deltaStart;
+										latestContextWindow = existing.latestContextWindow;
+										existing.mcpServer?.updateHandlers(tools, mcpCallbacks);
+									}
 								} else {
 									liveChatSessions.delete(chatId);
 									await existing.cleanup();
@@ -385,21 +445,24 @@ export function createAcpFrontendAgent(
 							}
 						}
 
-						// 2. Otherwise spin up a fresh `agy acp --stdio --sandbox` session.
+						// 2. Otherwise spin up a fresh `agy acp --stdio --process-per-session --sandbox` session.
 						if (!liveSession) {
+							ensureProcessShutdownHooks();
 							const tempDir = await mkdtemp(join(tmpdir(), "lh-agy-acp-"));
 							let mcpServer: DirectMcpServer | null = null;
 							let client: AcpClient | null = null;
 							let cleaned = false;
+							const allowedToolNames = new Set(tools.map((t) => `mcp_${ACP_MCP_SERVER_NAME}_${t.name}`));
+							let createdSessionId: string | null = null;
 
-							const cleanup = async () => {
+							const cleanup = async (force = false) => {
 								if (cleaned) return;
 								cleaned = true;
 								if (liveSession) clearSessionIdleTimer(liveSession);
 								if (chatId && liveChatSessions.get(chatId) === liveSession) {
 									liveChatSessions.delete(chatId);
 								}
-								client?.close();
+								client?.close({ force });
 								if (mcpServer) await mcpServer.close().catch(() => {});
 								await rm(tempDir, { recursive: true, force: true }).catch(() => {});
 							};
@@ -409,10 +472,11 @@ export function createAcpFrontendAgent(
 									mcpServer = await createDirectMcpServer(tools, mcpCallbacks);
 								}
 
-								const child = runAcp(
+								const child = await runAcp(
 									[
 										"acp",
 										"--stdio",
+										"--process-per-session",
 										"--include-default-customizations=false",
 										"--sandbox",
 									],
@@ -422,7 +486,10 @@ export function createAcpFrontendAgent(
 									throw new Error(AntigravityError.NotInstalled);
 								}
 
-								client = new AcpClient(child, isLearnHarnessPermissionRequest);
+								client = new AcpClient(child, (params) => isLearnHarnessPermissionRequest(params, {
+									allowedToolNames,
+									activeSessionId: createdSessionId,
+								}));
 
 								await client.request("initialize", {
 									protocolVersion: 1,
@@ -445,8 +512,10 @@ export function createAcpFrontendAgent(
 
 								const created = await client.request<{
 									sessionId: string;
-									models?: { currentModelId?: string };
+									models?: { currentModelId?: string; availableModels?: AcpAvailableModel[] };
 								}>("session/new", sessionParams);
+								createdSessionId = created.sessionId;
+								recordDiscoveredAcpModels(created.models?.availableModels, ANTIGRAVITY_MODELS);
 
 								// Skip redundant session/set_model if session/new already started on acpModelId.
 								if (created.models?.currentModelId !== acpModelId) {
@@ -465,6 +534,7 @@ export function createAcpFrontendAgent(
 									acpModelId,
 									systemPrompt,
 									toolSignature,
+									allowedToolNames,
 									syncedMessageCount: 0,
 									lastSyncedMessageId: null,
 									compactionId: latestCompactionId(state.messages),
@@ -473,16 +543,9 @@ export function createAcpFrontendAgent(
 									cleanup,
 								};
 							} catch (setupError) {
-								await cleanup();
+								await cleanup(true);
 								throw setupError;
 							}
-						} else if (liveSession.acpModelId !== acpModelId) {
-							// Model or thinking tier changed on a warm session: switch in place.
-							await liveSession.client.request("session/set_model", {
-								sessionId: liveSession.sessionId,
-								modelId: acpModelId,
-							});
-							liveSession.acpModelId = acpModelId;
 						}
 
 						activeClient = liveSession.client;

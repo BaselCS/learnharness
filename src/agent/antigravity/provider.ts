@@ -1,6 +1,11 @@
 import { createProvider, type Api, type Model, type Provider, type SimpleStreamOptions, type StreamFunction, type ThinkingLevel } from "@earendil-works/pi-ai";
 
 import { ANTIGRAVITY_API, ANTIGRAVITY_PROVIDER } from "./constants.ts";
+import {
+	getDiscoveredAntigravityModels,
+	mergeAntigravityModels,
+	resolveEffortSuffixForModel,
+} from "./models-discovery.ts";
 
 const SHARED_MODEL_FIELDS = {
 	api: ANTIGRAVITY_API,
@@ -56,35 +61,29 @@ export const ANTIGRAVITY_MODELS: readonly Model<Api>[] = [
 	{ ...SHARED_MODEL_FIELDS, id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", thinkingLevelMap: THREE_TIER_THINKING, contextWindow: 1_000_000 },
 ];
 
-const TIERED_MODEL_IDS = new Set([
-	"gemini-4-neon",
-	"gemini-4-carbon",
-	"gemini-4-hydrogen",
-	"claude-opus-5-5",
-	"claude-sonnet-5-5",
-]);
-
-const XHIGH_MODEL_IDS = new Set(["gemini-4-neon", "gemini-4-hydrogen"]);
+export function getAntigravityModels(): readonly Model<Api>[] {
+	return mergeAntigravityModels(getDiscoveredAntigravityModels(), ANTIGRAVITY_MODELS);
+}
 
 /** Map a LearnHarness (model.id, thinkingLevel) pair to an `agy acp` modelId. */
 export function toAcpModelId(modelId: string, level: ThinkingLevel | undefined): string {
-	if (!TIERED_MODEL_IDS.has(modelId)) return modelId;
-	const suffix = level === "low" || level === "minimal"
-		? "low"
-		: level === "high"
-			? "high"
-			: level === "xhigh" || level === "max"
-				? (XHIGH_MODEL_IDS.has(modelId) ? "xhigh" : "high")
-				: "medium";
+	const resolved = getAntigravityModels().find((m) => m.id === modelId);
+	const suffix = resolveEffortSuffixForModel(resolved, level);
+	if (!suffix) return modelId;
 	return `${modelId}-${suffix}`;
 }
 
 export function createAntigravityProvider(streamSimple: StreamFunction<Api, SimpleStreamOptions>): Provider {
-	return createProvider({
+	const base = createProvider({
 		id: ANTIGRAVITY_PROVIDER,
 		name: "Antigravity (ACP)",
 		auth: { apiKey: { name: "Antigravity CLI (ACP)", resolve: async () => ({ auth: {}, source: "agy acp" }) } },
 		models: ANTIGRAVITY_MODELS,
 		api: { stream: streamSimple, streamSimple },
 	});
+	return {
+		...base,
+		getModels: () => [...getAntigravityModels()],
+		getAllModels: () => [...getAntigravityModels()],
+	};
 }

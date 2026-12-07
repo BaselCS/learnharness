@@ -20,13 +20,18 @@ import packageMetadata from "../../../package.json" with { type: "json" };
 import { externalCliEnv } from "../../core/auth-env.ts";
 import type { LhMessage } from "../../core/native-messages.ts";
 import { AcpClient, type AcpPromptResult, type AcpSessionUpdate } from "./acp-client.ts";
-import { getAntigravityBinary } from "./binary.ts";
+import { getAntigravityBackgroundSemaphore, type ConcurrencySemaphore } from "./concurrency.ts";
 import { AntigravityError } from "./constants.ts";
-import { toAcpModelId } from "./provider.ts";
+import { assertAntigravityMinimumVersion } from "./installation.ts";
+import { recordDiscoveredAcpModels, type AcpAvailableModel } from "./models-discovery.ts";
+import { ANTIGRAVITY_MODELS, toAcpModelId } from "./provider.ts";
 import { toAcpPromptBlocks } from "./transcript.ts";
 
 export type RunAntigravityOptions = { cwd: string; env: NodeJS.ProcessEnv };
-export type RunAntigravity = (args: string[], options: RunAntigravityOptions) => ChildProcessWithoutNullStreams | null;
+export type RunAntigravity = (
+	args: string[],
+	options: RunAntigravityOptions,
+) => ChildProcessWithoutNullStreams | null | Promise<ChildProcessWithoutNullStreams | null>;
 
 const STOP_REASONS: Record<string, Exclude<StopReason, "pending">> = {
 	end_turn: "stop",
@@ -57,8 +62,8 @@ function createOutput(model: Model<Api>): AssistantMessage & Pick<LhMessage, "cl
 	};
 }
 
-function defaultRunAntigravity(args: string[], options: RunAntigravityOptions): ChildProcessWithoutNullStreams | null {
-	const binary = getAntigravityBinary();
+async function defaultRunAntigravity(args: string[], options: RunAntigravityOptions): Promise<ChildProcessWithoutNullStreams | null> {
+	const binary = await assertAntigravityMinimumVersion();
 	if (!binary) return null;
 	return spawn(binary, args, {
 		cwd: options.cwd,
@@ -74,7 +79,10 @@ function defaultRunAntigravity(args: string[], options: RunAntigravityOptions): 
  * Frontend (`createAcpFrontendAgent`) so `agy acp` owns the full agent loop
  * directly without any MCP tool-loop bridge.
  */
-export function createAntigravityStream(runAgy: RunAntigravity = defaultRunAntigravity): StreamFunction<Api, SimpleStreamOptions> {
+export function createAntigravityStream(
+	runAgy: RunAntigravity = defaultRunAntigravity,
+	semaphore: ConcurrencySemaphore = getAntigravityBackgroundSemaphore(),
+): StreamFunction<Api, SimpleStreamOptions> {
 	return (model: Model<Api>, context: TranscriptContext, options?: SimpleStreamOptions): AssistantMessageEventStream => {
 		const stream = createAssistantMessageEventStream();
 		const output = createOutput(model);
@@ -130,21 +138,27 @@ export function createAntigravityStream(runAgy: RunAntigravity = defaultRunAntig
 				return;
 			}
 
-			const tempDir = await mkdtemp(join(tmpdir(), "lh-agy-"));
+			let releasePermit: (() => void) | null = null;
+			let tempDir: string | null = null;
 			let client: AcpClient | null = null;
 			let acpSessionId: string | null = null;
 			let cleaned = false;
 
-			const cleanup = async () => {
+			const cleanup = async (force = false) => {
 				if (cleaned) return;
 				cleaned = true;
-				client?.close();
-				await rm(tempDir, { recursive: true, force: true }).catch(() => {});
+				client?.close({ force });
+				if (tempDir) await rm(tempDir, { recursive: true, force: true }).catch(() => {});
+				releasePermit?.();
+				releasePermit = null;
 			};
 
 			try {
-				const child = runAgy(
-					["acp", "--stdio", "--include-default-customizations=false", "--sandbox"],
+				releasePermit = await semaphore.acquire(options?.signal);
+				tempDir = await mkdtemp(join(tmpdir(), "lh-agy-"));
+
+				const child = await runAgy(
+					["acp", "--stdio", "--process-per-session", "--include-default-customizations=false", "--sandbox"],
 					{ cwd: tempDir, env: externalCliEnv() },
 				);
 				if (!child) {
@@ -159,7 +173,7 @@ export function createAntigravityStream(runAgy: RunAntigravity = defaultRunAntig
 				const onAbort = () => {
 					if (acpSessionId) acpClient.notify("session/cancel", { sessionId: acpSessionId });
 					fail("Request was aborted", "aborted");
-					void cleanup();
+					void cleanup(true);
 				};
 				options?.signal?.addEventListener("abort", onAbort, { once: true });
 
@@ -220,9 +234,10 @@ export function createAntigravityStream(runAgy: RunAntigravity = defaultRunAntig
 
 				const created = await acpClient.request<{
 					sessionId: string;
-					models?: { currentModelId?: string };
+					models?: { currentModelId?: string; availableModels?: AcpAvailableModel[] };
 				}>("session/new", sessionParams);
 				acpSessionId = created.sessionId;
+				recordDiscoveredAcpModels(created.models?.availableModels, ANTIGRAVITY_MODELS);
 
 				if (created.models?.currentModelId !== acpModelId) {
 					await acpClient.request("session/set_model", { sessionId: acpSessionId, modelId: acpModelId });

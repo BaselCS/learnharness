@@ -60,6 +60,13 @@ export function resolveAntigravityBinary({ env, platform, homeDir, cwd = process
 		? getWindowsSearchSpec(env, homeDir)
 		: getPosixSearchSpec(env, homeDir);
 
+	// Explicit override fails closed rather than silently falling back to PATH.
+	const override = env.LH_ANTIGRAVITY_BIN?.trim();
+	if (override) {
+		const candidate = paths.resolve(cwd, override);
+		return isExecutable(candidate) ? candidate : null;
+	}
+
 	const pathDirs = (env.PATH ?? "").split(paths.delimiter).filter(Boolean);
 
 	for (const name of names) {

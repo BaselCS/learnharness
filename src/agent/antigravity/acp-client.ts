@@ -43,18 +43,32 @@ type PendingRequest = {
 
 export type AcpPermissionHandler = (params: Record<string, unknown>) => boolean;
 
+export type AcpCloseOptions = {
+	/** Use a shorter stdin grace period (50ms vs 400ms) on forced abort/cancel. */
+	force?: boolean;
+};
+
+const NORMAL_CLOSE_GRACE_MS = 400;
+const FORCE_CLOSE_GRACE_MS = 50;
+
 export class AcpClient {
+	private readonly child: ChildProcessWithoutNullStreams;
+	private readonly allowPermission?: AcpPermissionHandler;
 	private nextId = 1;
 	private readonly pending = new Map<number, PendingRequest>();
 	private readonly updateListeners = new Set<(update: AcpSessionUpdate) => void>();
 	private readonly closeListeners = new Set<(error: Error | null) => void>();
 	private closed = false;
+	private exited = false;
+	private killTimer: ReturnType<typeof setTimeout> | null = null;
 	private stderrTail = "";
 
 	constructor(
-		private readonly child: ChildProcessWithoutNullStreams,
-		private readonly allowPermission?: AcpPermissionHandler,
+		child: ChildProcessWithoutNullStreams,
+		allowPermission?: AcpPermissionHandler,
 	) {
+		this.child = child;
+		this.allowPermission = allowPermission;
 		const rl = createInterface({ input: child.stdout, crlfDelay: Infinity });
 		rl.on("line", (line) => this.handleLine(line));
 
@@ -62,8 +76,14 @@ export class AcpClient {
 			this.stderrTail = (this.stderrTail + chunk.toString("utf8")).slice(-4_000);
 		});
 
-		child.on("error", (error) => this.handleClose(error));
+		child.on("error", (error) => {
+			this.exited = true;
+			this.clearKillTimer();
+			this.handleClose(error);
+		});
 		child.on("exit", (code, signal) => {
+			this.exited = true;
+			this.clearKillTimer();
 			const detail = this.stderrTail.trim();
 			const reason = code === 0 || this.closed
 				? null
@@ -112,7 +132,19 @@ export class AcpClient {
 		this.child.stdin.write(`${payload}\n`);
 	}
 
-	close(): void {
+	private clearKillTimer(): void {
+		if (this.killTimer) {
+			clearTimeout(this.killTimer);
+			this.killTimer = null;
+		}
+	}
+
+	/**
+	 * Close stdin first so `agy acp` can exit cleanly, then escalate directly
+	 * to SIGKILL after a short grace period without sending SIGTERM (which can
+	 * trigger absl crash dumps on native binaries).
+	 */
+	close(options?: AcpCloseOptions): void {
 		if (this.closed) return;
 		this.closed = true;
 		try {
@@ -120,10 +152,19 @@ export class AcpClient {
 		} catch {
 			// ignore
 		}
-		try {
-			this.child.kill();
-		} catch {
-			// ignore
+		if (!this.exited) {
+			const graceMs = options?.force ? FORCE_CLOSE_GRACE_MS : NORMAL_CLOSE_GRACE_MS;
+			this.clearKillTimer();
+			this.killTimer = setTimeout(() => {
+				this.killTimer = null;
+				if (this.exited) return;
+				try {
+					this.child.kill("SIGKILL");
+				} catch {
+					// ignore
+				}
+			}, graceMs);
+			this.killTimer.unref?.();
 		}
 		this.rejectPending(new Error("agy acp connection closed"));
 	}

@@ -39,3 +39,44 @@ export async function inspectAntigravityInstallation(
 		return { ...base, state: "version-unchecked" };
 	}
 }
+
+const VERSION_CACHE_TTL_MS = 60_000;
+let cachedVersionCheck: { binary: string; status: AntigravityStatus; expiresAt: number } | null = null;
+
+export function clearAntigravityVersionCache(): void {
+	cachedVersionCheck = null;
+}
+
+/**
+ * Launch-time version guard with a short per-binary cache so warm/follow-up
+ * launches avoid spawning `agy --version` repeatedly while still failing fast
+ * with a clear upgrade error on outdated binaries.
+ */
+export async function assertAntigravityMinimumVersion(
+	findBinary: () => string | null = getAntigravityBinary,
+	readVersion: ReadAntigravityVersion = readAntigravityVersion,
+	now: () => number = Date.now,
+): Promise<string | null> {
+	const binary = findBinary();
+	if (!binary) return null;
+
+	const currentTime = now();
+	if (cachedVersionCheck && cachedVersionCheck.binary === binary && cachedVersionCheck.expiresAt > currentTime) {
+		if (cachedVersionCheck.status.state === "update-required") {
+			throw new Error(
+				`Antigravity CLI ${cachedVersionCheck.status.version} requires an update. LearnHarness requires at least ${cachedVersionCheck.status.minimumVersion}; update agy outside LearnHarness.`,
+			);
+		}
+		return binary;
+	}
+
+	const status = await inspectAntigravityInstallation(() => binary, readVersion);
+	cachedVersionCheck = { binary, status, expiresAt: currentTime + VERSION_CACHE_TTL_MS };
+
+	if (status.state === "update-required") {
+		throw new Error(
+			`Antigravity CLI ${status.version} requires an update. LearnHarness requires at least ${status.minimumVersion}; update agy outside LearnHarness.`,
+		);
+	}
+	return binary;
+}
