@@ -147,6 +147,8 @@ export const nav: Record<keyof typeof en, string> = {
 	"nav.kbd.new-session": "Nueva sesión",
 	"nav.kbd.rename-session": "Renombrar sesión",
 	"nav.kbd.toggle-user-thinking": "Mostrar/ocultar todo tu razonamiento",
+	"nav.kbd.toggle-why": "Mostrar/ocultar explicaciones",
+	"nav.kbd.toggle-agent-thinking": "Mostrar/ocultar razonamiento del modelo",
 	"nav.kbd.find": "Buscar",
 	"nav.kbd.cheat-sheet": "Hoja de atajos",
 	"nav.kbd.question-focus": "Pregunta · enfocar razonamiento ↔ filas",

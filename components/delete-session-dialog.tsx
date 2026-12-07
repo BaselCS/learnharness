@@ -212,7 +212,6 @@ export function DeleteSessionBody({
 					<span className="block text-sm text-foreground">{copy === SESSION_DELETE_COPY ? t("graph.deleteSession.traces.title") : copy.traces.title}</span>
 					<span className="mt-1 block text-xs text-muted-foreground">{copy === SESSION_DELETE_COPY ? t("graph.deleteSession.traces.body") : copy.traces.body}</span>
 				</span>
-				</span>
 			</label>
 			{failure && (
 				<div

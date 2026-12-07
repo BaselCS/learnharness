@@ -4,6 +4,7 @@ export const chat = {
 	"chat.header.renameTitle": "تسمية هذه الجلسة",
 	"chat.header.renameHint": "تسمية الجلسة",
 	"chat.header.openPlan": "فتح الخطة الكاملة",
+	"chat.header.closePlan": "إغلاق الخطة",
 	"chat.header.planChip": "الخطة",
 	"chat.header.practiceTag": "ممارسة",
 	"chat.empty.title": "جلسة جديدة",

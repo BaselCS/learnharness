@@ -4,13 +4,16 @@ import { PassThrough } from "node:stream";
 import test from "node:test";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 
-import { isLearnHarnessPermissionRequest } from "../src/agent/antigravity/acp-agent.ts";
+import { buildAcpSystemPrompt, isLearnHarnessPermissionRequest } from "../src/agent/antigravity/acp-agent.ts";
 import { AcpClient } from "../src/agent/antigravity/acp-client.ts";
 import { resolveAntigravityBinary } from "../src/agent/antigravity/binary.ts";
 import { inspectAntigravityInstallation } from "../src/agent/antigravity/installation.ts";
+import { createDirectMcpServer } from "../src/agent/antigravity/mcp-server.ts";
 import { ANTIGRAVITY_MODELS, toAcpModelId } from "../src/agent/antigravity/provider.ts";
-import { toAcpPromptBlocks } from "../src/agent/antigravity/transcript.ts";
-import { ANTIGRAVITY_MINIMUM_VERSION } from "../src/core/contracts/antigravity.ts";
+import { hasNonEmptyPromptBlocks, toAcpPromptBlocks } from "../src/agent/antigravity/transcript.ts";
+import { needsSendToUser, sendToUserApplies } from "../src/agent/tools/send-to-user.ts";
+import { ANTIGRAVITY_MINIMUM_VERSION, ANTIGRAVITY_PROVIDER } from "../src/core/contracts/antigravity.ts";
+import { toLlmMessages } from "../src/core/native-messages.ts";
 
 test("resolveAntigravityBinary finds agy.exe in Windows LOCALAPPDATA\\agy\\bin", () => {
 	const target = "C:\\Users\\dev\\AppData\\Local\\agy\\bin\\agy.exe";
@@ -127,4 +130,164 @@ test("AcpClient replies to session/request_permission for both string and numeri
 	assert.deepEqual(replies[0]?.result.outcome, { outcome: "selected", optionId: "allow" });
 	assert.strictEqual(replies[1]?.id, 2);
 	assert.deepEqual(replies[1]?.result.outcome, { outcome: "selected", optionId: "deny" });
+});
+
+test("needsSendToUser and sendToUserApplies enable send_to_user for Antigravity ACP", () => {
+	const model = { provider: ANTIGRAVITY_PROVIDER, id: "gemini-4-hydrogen" };
+	assert.equal(needsSendToUser(model), true);
+	assert.equal(sendToUserApplies("teacher", model, false), true);
+	assert.equal(sendToUserApplies("prober", model, false), true);
+	assert.equal(sendToUserApplies("practice", model, false), false);
+	assert.equal(sendToUserApplies("teacher", model, true), false);
+});
+
+test("buildAcpSystemPrompt enforces mcp_learnharness_send_to_user delivery and forbids text tool calls", () => {
+	const prompt = buildAcpSystemPrompt("Base instructions", [
+		{ name: "send_to_user" },
+		{ name: "quiz" },
+	]);
+	assert.match(prompt, /mcp_learnharness_send_to_user/);
+	assert.match(prompt, /mcp_learnharness_quiz/);
+	assert.match(prompt, /NEVER mix ordinary response text with tool calls/);
+	assert.match(prompt, /NEVER write `\[Tool call: \.\.\.\]`/);
+});
+
+test("toAcpPromptBlocks avoids [Tool call:] text poisoning, flattens send_to_user, and preserves custom markers via toLlmMessages", () => {
+	const raw = [
+		{ id: "m1", role: "user", content: "Teach me OTLP", timestamp: 1 },
+		{
+			id: "m2",
+			role: "assistant",
+			content: [
+				{ type: "toolCall", id: "c1", name: "send_to_user", arguments: { message: "Here is the lesson." } },
+			],
+			api: "antigravity-acp",
+			provider: ANTIGRAVITY_PROVIDER,
+			model: "gemini-4-hydrogen",
+			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+			stopReason: "toolUse",
+			timestamp: 2,
+		},
+		{
+			id: "m3",
+			role: "toolResult",
+			toolCallId: "c1",
+			toolName: "send_to_user",
+			content: [{ type: "text", text: "Message received for display." }],
+			isError: false,
+			timestamp: 3,
+		},
+		{
+			id: "m4",
+			role: "assistant",
+			content: [
+				{ type: "toolCall", id: "c2", name: "quiz", arguments: { type: "check", nodeId: "otlp" } },
+			],
+			api: "antigravity-acp",
+			provider: ANTIGRAVITY_PROVIDER,
+			model: "gemini-4-hydrogen",
+			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+			stopReason: "toolUse",
+			timestamp: 4,
+		},
+		{
+			id: "m5",
+			role: "toolResult",
+			toolCallId: "c2",
+			toolName: "quiz",
+			content: [{ type: "text", text: '{"correct":true}' }],
+			isError: false,
+			timestamp: 5,
+		},
+		{
+			id: "m6",
+			role: "custom",
+			customType: "plan-block",
+			content: "",
+			display: true,
+			timestamp: 6,
+		},
+		{
+			id: "m7",
+			role: "custom",
+			customType: "subagent-steer",
+			content: "Research complete: use phoenix serve.",
+			display: true,
+			timestamp: 7,
+		},
+		{
+			id: "m8",
+			role: "assistant",
+			content: [],
+			api: "antigravity-acp",
+			provider: ANTIGRAVITY_PROVIDER,
+			model: "gemini-4-hydrogen",
+			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+			stopReason: "error",
+			errorMessage: "Empty prompt",
+			timestamp: 8,
+		},
+	] as never;
+
+	const projected = toLlmMessages(raw);
+	const blocks = toAcpPromptBlocks(projected);
+	assert.equal(hasNonEmptyPromptBlocks(blocks), true);
+	const text = blocks.map((b) => (b.type === "text" ? b.text : "")).join("");
+
+	assert.ok(!text.includes("[Tool call:"), "must not emit [Tool call:] syntax");
+	assert.ok(!text.includes("[Tool result for"), "must not emit [Tool result for] syntax");
+	assert.ok(!text.includes("Message received for display."), "must skip send_to_user ack noise");
+	assert.ok(text.includes("Here is the lesson."), "must preserve send_to_user prose");
+	assert.ok(text.includes('<prior_tool_call tool="mcp_learnharness_quiz">'), "must tag prior tool calls cleanly");
+	assert.ok(text.includes("Research complete: use phoenix serve."), "must preserve subagent-steer content");
+});
+
+test("createDirectMcpServer serializes concurrent tools/call executions in arrival order", async () => {
+	const order: string[] = [];
+	const server = await createDirectMcpServer([
+		{
+			name: "send_to_user",
+			label: "send_to_user",
+			description: "send prose",
+			parameters: {} as never,
+			execute: async () => {
+				order.push("start:send_to_user");
+				await new Promise((r) => setTimeout(r, 40));
+				order.push("end:send_to_user");
+				return { content: [{ type: "text", text: "ok" }], details: null };
+			},
+		},
+		{
+			name: "quiz",
+			label: "quiz",
+			description: "ask quiz",
+			parameters: {} as never,
+			execute: async () => {
+				order.push("start:quiz");
+				order.push("end:quiz");
+				return { content: [{ type: "text", text: "posed" }], details: null };
+			},
+		},
+	]);
+
+	try {
+		const callTool = (id: number, name: string) =>
+			fetch(server.mcpServer.url, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: server.mcpServer.headers[0]!.value,
+				},
+				body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: {} } }),
+			});
+
+		const p1 = callTool(1, "send_to_user");
+		await new Promise((r) => setTimeout(r, 5));
+		const p2 = callTool(2, "quiz");
+		await Promise.all([p1, p2]);
+
+		assert.deepEqual(order, ["start:send_to_user", "end:send_to_user", "start:quiz", "end:quiz"]);
+	} finally {
+		await server.close();
+	}
 });

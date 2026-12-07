@@ -4,6 +4,7 @@ export const chat = {
 	"chat.header.renameTitle": "Rename this session",
 	"chat.header.renameHint": "Rename session",
 	"chat.header.openPlan": "Open the full plan",
+	"chat.header.closePlan": "Close the plan",
 	"chat.header.planChip": "Plan",
 	"chat.header.practiceTag": "Practice",
 	"chat.empty.title": "New session",

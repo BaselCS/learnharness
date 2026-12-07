@@ -87,6 +87,9 @@ export async function createDirectMcpServer(
 	let byName = new Map(tools.map((tool) => [tool.name, tool]));
 	let mcpTools = tools.map(toMcpTool);
 	let activeCallbacks = callbacks;
+	// Serialize tools/call execution so co-issued calls (e.g. send_to_user + quiz)
+	// settle in arrival order without racing on shared turn state or question stop.
+	let callQueue: Promise<void> = Promise.resolve();
 
 	const httpServer = http.createServer(async (req, res) => {
 		if (req.url?.startsWith("/.well-known/")) {
@@ -166,35 +169,43 @@ export async function createDirectMcpServer(
 				if (!res.writableEnded) controller.abort();
 			});
 
-			activeCallbacks?.onToolStart?.(toolCallId, name, args);
+			const runCall = async () => {
+				if (controller.signal.aborted || res.writableEnded) return;
+				activeCallbacks?.onToolStart?.(toolCallId, name, args);
 
-			try {
-				const result = await tool.execute(toolCallId, args, controller.signal);
-				activeCallbacks?.onToolEnd?.(toolCallId, name, result, false);
-				sendJson(res, 200, {
-					jsonrpc: "2.0",
-					id,
-					result: {
-						content: result.content.map(toMcpContent),
-						isError: false,
-					} satisfies CallToolResult,
-				});
-			} catch (error) {
-				const message = error instanceof Error ? error.message : String(error);
-				const errorResult: AgentToolResult<unknown> = {
-					content: [{ type: "text", text: message }],
-					details: null,
-				};
-				activeCallbacks?.onToolEnd?.(toolCallId, name, errorResult, true);
-				sendJson(res, 200, {
-					jsonrpc: "2.0",
-					id,
-					result: {
+				try {
+					const result = await tool.execute(toolCallId, args, controller.signal);
+					const isError = Boolean((result as { isError?: boolean }).isError);
+					activeCallbacks?.onToolEnd?.(toolCallId, name, result, isError);
+					sendJson(res, 200, {
+						jsonrpc: "2.0",
+						id,
+						result: {
+							content: result.content.map(toMcpContent),
+							isError,
+						} satisfies CallToolResult,
+					});
+				} catch (error) {
+					const message = error instanceof Error ? error.message : String(error);
+					const errorResult: AgentToolResult<unknown> = {
 						content: [{ type: "text", text: message }],
-						isError: true,
-					} satisfies CallToolResult,
-				});
-			}
+						details: null,
+					};
+					activeCallbacks?.onToolEnd?.(toolCallId, name, errorResult, true);
+					sendJson(res, 200, {
+						jsonrpc: "2.0",
+						id,
+						result: {
+							content: [{ type: "text", text: message }],
+							isError: true,
+						} satisfies CallToolResult,
+					});
+				}
+			};
+
+			const queued = callQueue.then(runCall, runCall);
+			callQueue = queued.catch(() => {});
+			await queued;
 			return;
 		}
 

@@ -5,6 +5,7 @@ export const chat: Record<keyof typeof en, string> = {
 	"chat.header.renameTitle": "Renombrar esta sesión",
 	"chat.header.renameHint": "Renombrar sesión",
 	"chat.header.openPlan": "Abrir el plan completo",
+	"chat.header.closePlan": "Cerrar el plan",
 	"chat.header.planChip": "Plan",
 	"chat.header.practiceTag": "Práctica",
 	"chat.empty.title": "Nueva sesión",

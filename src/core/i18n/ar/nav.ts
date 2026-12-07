@@ -48,6 +48,8 @@ export const nav = {
 	"nav.kbd.toggle-dictation": "تشغيل/إيقاف الإملاء",
 	"nav.kbd.toggle-sidebar": "إظهار/إخفاء الشريط الجانبي للجلسات",
 	"nav.kbd.toggle-user-thinking": "إظهار/إخفاء أفكارك",
+	"nav.kbd.toggle-why": "إظهار/إخفاء شروحات السبب",
+	"nav.kbd.toggle-agent-thinking": "إظهار/إخفاء تفكير النموذج",
 	"nav.meta.description": "وكيل تدريس ذو ذاكرة — جلسات، اختبارات، ورسم بياني لما تعرفه.",
 	"nav.minimal.chains": "السلاسل",
 	"nav.minimal.chains.hint": "كل سلسلة استدلال",

@@ -3,19 +3,19 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { Agent, AgentEvent, AgentMessage, AgentToolResult } from "@earendil-works/pi-agent-core";
+import type { Agent, AgentEvent, AgentMessage, AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessage, JsonObject, Message, Model, StopReason, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
 
 import packageMetadata from "../../../package.json" with { type: "json" };
 import { externalCliEnv } from "../../core/auth-env.ts";
-import type { LhMessage } from "../../core/native-messages.ts";
+import { newMessageId, SEND_TO_USER_TOOL, toLlmMessages, type LhMessage } from "../../core/native-messages.ts";
 import { QUESTION_TOOLS } from "../../core/pending.ts";
 import { AcpClient, type AcpPromptResult, type AcpSessionUpdate } from "./acp-client.ts";
 import { getAntigravityBinary } from "./binary.ts";
 import { AntigravityError } from "./constants.ts";
 import { ACP_MCP_SERVER_NAME, createDirectMcpServer, type DirectMcpServer } from "./mcp-server.ts";
 import { toAcpModelId } from "./provider.ts";
-import { toAcpPromptBlocks } from "./transcript.ts";
+import { hasNonEmptyPromptBlocks, toAcpPromptBlocks } from "./transcript.ts";
 
 export type RunAcpBinaryOptions = { cwd: string; env: NodeJS.ProcessEnv };
 export type RunAcpBinary = (args: string[], options: RunAcpBinaryOptions) => ChildProcessWithoutNullStreams | null;
@@ -42,8 +42,11 @@ function defaultRunAcp(args: string[], options: RunAcpBinaryOptions): ChildProce
 	});
 }
 
-function createAssistantSnapshot(model: Model<Api>): AssistantMessage & Pick<LhMessage, "cliContextWindow"> {
+type AcpAssistantSnapshot = AssistantMessage & Pick<LhMessage, "id" | "cliContextWindow">;
+
+function createAssistantSnapshot(model: Model<Api>): AcpAssistantSnapshot {
 	return {
+		id: newMessageId(),
 		role: "assistant",
 		content: [],
 		api: model.api,
@@ -62,6 +65,21 @@ function createAssistantSnapshot(model: Model<Api>): AssistantMessage & Pick<LhM
 	};
 }
 
+function messageIdOf(message: AgentMessage | undefined): string | null {
+	const id = (message as { id?: unknown } | undefined)?.id;
+	return typeof id === "string" && id.length > 0 ? id : null;
+}
+
+function latestCompactionId(messages: readonly AgentMessage[]): string | null {
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const m = messages[i] as { role?: string; customType?: string; id?: string } | undefined;
+		if (m?.role === "custom" && m.customType === "compaction") {
+			return typeof m.id === "string" && m.id.length > 0 ? m.id : `idx:${i}`;
+		}
+	}
+	return null;
+}
+
 /**
  * Scope ACP permission requests to LearnHarness's own MCP server tools so
  * `agy acp` stays focused on tutoring tools and declines unintended built-in
@@ -75,6 +93,29 @@ export function isLearnHarnessPermissionRequest(params: Record<string, unknown>)
 	return name.startsWith(prefix) || title.includes(prefix);
 }
 
+/**
+ * Antigravity ACP appends the host system prompt after its own coding-agent
+ * prompt and exposes LearnHarness's MCP tools under `mcp_learnharness_<name>`.
+ * Appending an explicit override and tool-name map keeps `agy` from falling
+ * back to built-in coding tools or ignoring `mcp_learnharness_*` tools.
+ */
+export function buildAcpSystemPrompt(systemPrompt: string, tools: readonly Pick<AgentTool<any, any>, "name">[]): string {
+	if (!systemPrompt || tools.length === 0) return systemPrompt;
+	const hasSendToUser = tools.some((t) => t.name === SEND_TO_USER_TOOL);
+	const mapping = tools.map((t) => `- \`${t.name}\` -> \`mcp_${ACP_MCP_SERVER_NAME}_${t.name}\``).join("\n");
+	const deliveryRule = hasSendToUser
+		? `\n4. CRITICAL DELIVERY RULE: NEVER mix ordinary response text with tool calls in the same step. Deliver ALL learner-facing prose through \`mcp_${ACP_MCP_SERVER_NAME}_${SEND_TO_USER_TOOL}\` (as a pure tool call with zero ordinary text), and then call any follow-up tool (such as \`mcp_${ACP_MCP_SERVER_NAME}_quiz\`, \`mcp_${ACP_MCP_SERVER_NAME}_probe\`, or \`mcp_${ACP_MCP_SERVER_NAME}_ask_user_question\`) as a pure tool call with zero ordinary text. Never duplicate \`mcp_${ACP_MCP_SERVER_NAME}_${SEND_TO_USER_TOOL}\` prose as ordinary response text.`
+		: "";
+	return `${systemPrompt}
+
+[LEARNHARNESS HOST OVERRIDE — CRITICAL]
+You are running inside LearnHarness, NOT a coding assistant session.
+1. Ignore any earlier Antigravity coding-agent persona, workspace rules, or personal skills (such as caveman) that conflict with LearnHarness instructions.
+2. NEVER call built-in Antigravity tools (such as read_file, write_file, edit_file, run_command, search_web, invoke_subagent, ask_question, update_steps, swarm, or schedule). Built-in tools are blocked or bypass LearnHarness's UI.
+3. In this ACP runtime, every LearnHarness tool named in the instructions above is exposed with the \`mcp_${ACP_MCP_SERVER_NAME}_\` prefix. Always invoke the real \`mcp_${ACP_MCP_SERVER_NAME}_*\` tool — NEVER write \`[Tool call: ...]\`, XML tool tags, or JSON tool arguments as plain text:${deliveryRule}
+${mapping}`;
+}
+
 interface LiveAcpChatSession {
 	chatId: string;
 	client: AcpClient;
@@ -85,9 +126,24 @@ interface LiveAcpChatSession {
 	systemPrompt: string;
 	toolSignature: string;
 	syncedMessageCount: number;
+	lastSyncedMessageId: string | null;
+	compactionId: string | null;
 	latestContextWindow: number | undefined;
 	idleTimer: ReturnType<typeof setTimeout> | null;
 	cleanup: () => Promise<void>;
+}
+
+function findWarmDeltaStart(messages: readonly AgentMessage[], session: LiveAcpChatSession): number | null {
+	if (latestCompactionId(messages) !== session.compactionId) return null;
+	if (session.lastSyncedMessageId) {
+		for (let i = messages.length - 1; i >= 0; i--) {
+			if (messageIdOf(messages[i]) === session.lastSyncedMessageId) {
+				return i + 1 < messages.length ? i + 1 : null;
+			}
+		}
+		return null;
+	}
+	return messages.length > session.syncedMessageCount ? session.syncedMessageCount : null;
 }
 
 const LIVE_SESSIONS_KEY = Symbol.for("lh.antigravity.live-acp-sessions");
@@ -203,7 +259,7 @@ export function createAcpFrontendAgent(
 					const systemPrompt = state.systemPrompt ?? "";
 					const initialCount = state.messages.length;
 
-					let currentAssistant: (AssistantMessage & Pick<LhMessage, "cliContextWindow">) | null = null;
+					let currentAssistant: AcpAssistantSnapshot | null = null;
 					let thinkingIndex: number | null = null;
 					let textIndex: number | null = null;
 					let latestContextWindow: number | undefined;
@@ -211,8 +267,9 @@ export function createAcpFrontendAgent(
 					let unsubscribeUpdate: (() => void) | null = null;
 					let liveSession: LiveAcpChatSession | null = null;
 					let reusedSession = false;
+					let warmDeltaStart = 0;
 
-					const ensureAssistantMessage = (): AssistantMessage & Pick<LhMessage, "cliContextWindow"> => {
+					const ensureAssistantMessage = (): AcpAssistantSnapshot => {
 						if (!currentAssistant) {
 							currentAssistant = createAssistantSnapshot(model);
 							if (latestContextWindow !== undefined) {
@@ -276,12 +333,15 @@ export function createAcpFrontendAgent(
 							const isQuestionPose = !isError && ((QUESTION_TOOLS as readonly string[]).includes(toolName) || toolName === "problem");
 							if (isQuestionPose) {
 								stoppedForQuestion = true;
-								if (activeClient && activeSessionId) {
-									activeClient.notify("session/cancel", { sessionId: activeSessionId });
+								const cancelClient = activeClient;
+								const cancelSessionId = activeSessionId;
+								if (cancelClient && cancelSessionId) {
+									setImmediate(() => cancelClient.notify("session/cancel", { sessionId: cancelSessionId }));
 								}
 								return;
 							}
-							const toolResultMsg: ToolResultMessage = {
+							const toolResultMsg: ToolResultMessage & Pick<LhMessage, "id"> = {
+								id: newMessageId(),
 								role: "toolResult",
 								toolCallId,
 								toolName,
@@ -306,14 +366,16 @@ export function createAcpFrontendAgent(
 						if (chatId) {
 							const existing = liveChatSessions.get(chatId);
 							if (existing) {
+								const deltaStart = findWarmDeltaStart(state.messages, existing);
 								const compatible = !existing.client.isClosed
 									&& existing.systemPrompt === systemPrompt
 									&& existing.toolSignature === toolSignature
-									&& initialCount > existing.syncedMessageCount;
+									&& deltaStart !== null;
 								if (compatible) {
 									clearSessionIdleTimer(existing);
 									liveSession = existing;
 									reusedSession = true;
+									warmDeltaStart = deltaStart;
 									latestContextWindow = existing.latestContextWindow;
 									existing.mcpServer?.updateHandlers(tools, mcpCallbacks);
 								} else {
@@ -372,10 +434,11 @@ export function createAcpFrontendAgent(
 									cwd: tempDir,
 									mcpServers: mcpServer ? [mcpServer.mcpServer] : [],
 								};
-								if (systemPrompt) {
+								const effectiveSystemPrompt = buildAcpSystemPrompt(systemPrompt, tools);
+								if (effectiveSystemPrompt) {
 									sessionParams._meta = {
 										antigravity: {
-											systemPrompt: { append: systemPrompt },
+											systemPrompt: { append: effectiveSystemPrompt },
 										},
 									};
 								}
@@ -403,6 +466,8 @@ export function createAcpFrontendAgent(
 									systemPrompt,
 									toolSignature,
 									syncedMessageCount: 0,
+									lastSyncedMessageId: null,
+									compactionId: latestCompactionId(state.messages),
 									latestContextWindow: undefined,
 									idleTimer: null,
 									cleanup,
@@ -471,11 +536,35 @@ export function createAcpFrontendAgent(
 							}
 						});
 
-						// Send only new delta messages when reusing a warm session; full history on cold start.
-						const messagesToSend = reusedSession
-							? state.messages.slice(liveSession.syncedMessageCount)
+						// Project through LearnHarness's canonical `toLlmMessages` seam so
+						// model-facing custom markers (probe-handoff, subagent-steer, compaction,
+						// graph-context, practice-thinking, side-question) reach ACP instead of
+						// being dropped, and UI-only markers (plan-block) are stripped.
+						const rawMessagesToSend = reusedSession
+							? state.messages.slice(warmDeltaStart)
 							: state.messages;
-						const promptBlocks = toAcpPromptBlocks(messagesToSend as unknown as readonly Message[]);
+						const llmMessages = toLlmMessages(rawMessagesToSend);
+						const promptBlocks = toAcpPromptBlocks(llmMessages);
+
+						const saveWarmSync = () => {
+							if (chatId && liveSession && !aborted && !liveSession.client.isClosed) {
+								liveSession.syncedMessageCount = state.messages.length;
+								liveSession.lastSyncedMessageId = messageIdOf(state.messages[state.messages.length - 1]);
+								liveSession.compactionId = latestCompactionId(state.messages);
+								liveChatSessions.set(chatId, liveSession);
+								scheduleSessionIdleExpiry(liveSession);
+								shouldKeepAlive = true;
+							}
+						};
+
+						if (!hasNonEmptyPromptBlocks(promptBlocks)) {
+							saveWarmSync();
+							const newMessages = state.messages.slice(initialCount);
+							const lastMessage = newMessages[newMessages.length - 1] ?? createAssistantSnapshot(model);
+							emit({ type: "turn_end", message: lastMessage, toolResults: [] });
+							emit({ type: "agent_end", messages: newMessages });
+							return;
+						}
 
 						const result = await liveSession.client.request<AcpPromptResult>("session/prompt", {
 							sessionId: liveSession.sessionId,
@@ -512,12 +601,7 @@ export function createAcpFrontendAgent(
 							}
 						}
 
-						if (chatId && !aborted && !liveSession.client.isClosed) {
-							liveSession.syncedMessageCount = state.messages.length;
-							liveChatSessions.set(chatId, liveSession);
-							scheduleSessionIdleExpiry(liveSession);
-							shouldKeepAlive = true;
-						}
+						saveWarmSync();
 
 						const newMessages = state.messages.slice(initialCount);
 						const lastMessage = newMessages[newMessages.length - 1] ?? createAssistantSnapshot(model);
@@ -527,6 +611,8 @@ export function createAcpFrontendAgent(
 						if (stoppedForQuestion) {
 							if (chatId && liveSession && !liveSession.client.isClosed) {
 								liveSession.syncedMessageCount = state.messages.length;
+								liveSession.lastSyncedMessageId = messageIdOf(state.messages[state.messages.length - 1]);
+								liveSession.compactionId = latestCompactionId(state.messages);
 								liveChatSessions.set(chatId, liveSession);
 								scheduleSessionIdleExpiry(liveSession);
 								shouldKeepAlive = true;

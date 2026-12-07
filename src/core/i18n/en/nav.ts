@@ -146,6 +146,8 @@ export const nav = {
 	"nav.kbd.new-session": "New session",
 	"nav.kbd.rename-session": "Rename session",
 	"nav.kbd.toggle-user-thinking": "Toggle all your thinking",
+	"nav.kbd.toggle-why": "Toggle all Why explanations",
+	"nav.kbd.toggle-agent-thinking": "Toggle all model thinking",
 	"nav.kbd.find": "Find",
 	"nav.kbd.cheat-sheet": "Shortcut cheat sheet",
 	"nav.kbd.question-focus": "Question · focus thinking ↔ rows",
