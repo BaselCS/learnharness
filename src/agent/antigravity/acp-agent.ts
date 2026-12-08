@@ -91,8 +91,9 @@ export type PermissionScope = {
 
 /**
  * Scope ACP permission requests strictly to LearnHarness's own declared MCP
- * tools and active session ID. Never trust display titles, which could allow
- * built-in shell/filesystem tools to spoof approval.
+ * tools and active session ID. Supports both direct `mcp_learnharness_<tool>`
+ * names and lazy `call_mcp_tool` calls targeting `ServerName: "learnharness"`.
+ * Never trust display titles, which could allow built-in tools to spoof approval.
  */
 export function isLearnHarnessPermissionRequest(
 	params: Record<string, unknown>,
@@ -101,12 +102,29 @@ export function isLearnHarnessPermissionRequest(
 	if (scope?.activeSessionId && typeof params.sessionId === "string" && params.sessionId !== scope.activeSessionId) {
 		return false;
 	}
-	const toolCall = params.toolCall as { name?: unknown } | undefined;
+	const toolCall = params.toolCall as {
+		name?: unknown;
+		args?: { ServerName?: unknown; ToolName?: unknown };
+		rawInput?: { ServerName?: unknown; ToolName?: unknown };
+	} | undefined;
 	const name = typeof toolCall?.name === "string" ? toolCall.name : "";
 	const prefix = `mcp_${ACP_MCP_SERVER_NAME}_`;
-	if (!name.startsWith(prefix)) return false;
+
+	let qualifiedName: string | null = null;
+	if (name.startsWith(prefix)) {
+		qualifiedName = name;
+	} else if (name === "call_mcp_tool") {
+		const payload = toolCall?.rawInput ?? toolCall?.args;
+		const serverName = typeof payload?.ServerName === "string" ? payload.ServerName : "";
+		const toolName = typeof payload?.ToolName === "string" ? payload.ToolName : "";
+		if (serverName === ACP_MCP_SERVER_NAME && toolName.length > 0) {
+			qualifiedName = `${prefix}${toolName}`;
+		}
+	}
+
+	if (!qualifiedName) return false;
 	if (scope?.allowedToolNames) {
-		return scope.allowedToolNames.has(name);
+		return scope.allowedToolNames.has(qualifiedName);
 	}
 	return true;
 }

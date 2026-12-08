@@ -77,6 +77,19 @@ test("toAcpPromptBlocks preserves text and images", () => {
 
 test("isLearnHarnessPermissionRequest strictly approves only declared mcp_learnharness_* tools and active session", () => {
 	assert.equal(isLearnHarnessPermissionRequest({ toolCall: { name: "mcp_learnharness_ask_user_question" } }), true);
+	// Lazy call_mcp_tool format targeting learnharness server
+	assert.equal(isLearnHarnessPermissionRequest({
+		toolCall: {
+			name: "call_mcp_tool",
+			rawInput: { ServerName: "learnharness", ToolName: "send_to_user", Arguments: { message: "hi" } },
+		},
+	}), true);
+	assert.equal(isLearnHarnessPermissionRequest({
+		toolCall: {
+			name: "call_mcp_tool",
+			rawInput: { ServerName: "other_server", ToolName: "send_to_user" },
+		},
+	}), false);
 	// Spoofing via display title must be rejected.
 	assert.equal(isLearnHarnessPermissionRequest({ toolCall: { name: "run_command", title: "Run mcp_learnharness_probe" } }), false);
 	assert.equal(isLearnHarnessPermissionRequest({ toolCall: { title: "Run mcp_learnharness_probe" } }), false);
@@ -87,6 +100,14 @@ test("isLearnHarnessPermissionRequest strictly approves only declared mcp_learnh
 		activeSessionId: "sess-1",
 	};
 	assert.equal(isLearnHarnessPermissionRequest({ sessionId: "sess-1", toolCall: { name: "mcp_learnharness_quiz" } }, scope), true);
+	assert.equal(isLearnHarnessPermissionRequest({
+		sessionId: "sess-1",
+		toolCall: { name: "call_mcp_tool", args: { ServerName: "learnharness", ToolName: "quiz" } },
+	}, scope), true);
+	assert.equal(isLearnHarnessPermissionRequest({
+		sessionId: "sess-1",
+		toolCall: { name: "call_mcp_tool", args: { ServerName: "learnharness", ToolName: "probe" } },
+	}, scope), false);
 	assert.equal(isLearnHarnessPermissionRequest({ sessionId: "sess-1", toolCall: { name: "mcp_learnharness_probe" } }, scope), false);
 	assert.equal(isLearnHarnessPermissionRequest({ sessionId: "sess-2", toolCall: { name: "mcp_learnharness_quiz" } }, scope), false);
 });
