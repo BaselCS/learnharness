@@ -8,8 +8,9 @@ import type { Api, AssistantMessage, JsonObject, Message, Model, StopReason, Too
 
 import packageMetadata from "../../../package.json" with { type: "json" };
 import { externalCliEnv } from "../../core/auth-env.ts";
-import { newMessageId, SEND_TO_USER_TOOL, toLlmMessages, type LhMessage } from "../../core/native-messages.ts";
+import { newMessageId, SEND_TO_USER_TOOL, sendToUserText, toLlmMessages, type LhMessage } from "../../core/native-messages.ts";
 import { QUESTION_TOOLS } from "../../core/pending.ts";
+import { NARRATION_GUARD_MAX_BLOCKS } from "../narration-guard.ts";
 import { AcpClient, type AcpPromptResult, type AcpSessionUpdate } from "./acp-client.ts";
 import { assertAntigravityMinimumVersion } from "./installation.ts";
 import { AntigravityError } from "./constants.ts";
@@ -129,26 +130,83 @@ export function isLearnHarnessPermissionRequest(
 	return true;
 }
 
+type SchemaLike = {
+	type?: string;
+	const?: unknown;
+	enum?: unknown[];
+	anyOf?: SchemaLike[];
+	oneOf?: SchemaLike[];
+	items?: SchemaLike;
+	properties?: Record<string, SchemaLike>;
+	required?: string[];
+};
+
+function formatSchemaType(schema: unknown, depth = 0): string {
+	if (!schema || typeof schema !== "object") return "any";
+	const s = schema as SchemaLike;
+	if ("const" in s) return JSON.stringify(s.const);
+	if (Array.isArray(s.enum) && s.enum.length > 0) {
+		return s.enum.map((v) => JSON.stringify(v)).join(" | ");
+	}
+	const variants = s.anyOf ?? s.oneOf;
+	if (Array.isArray(variants) && variants.length > 0) {
+		const parts = [...new Set(variants.map((v) => formatSchemaType(v, depth + 1)))];
+		return parts.join(" | ");
+	}
+	if (s.type === "array") {
+		return `Array<${formatSchemaType(s.items, depth + 1)}>`;
+	}
+	if (s.type === "object" && s.properties && depth < 2) {
+		const req = new Set(Array.isArray(s.required) ? s.required : []);
+		const fields = Object.keys(s.properties).map((key) => `${key}${req.has(key) ? "*" : "?"}`);
+		return `{${fields.join(", ")}}`;
+	}
+	return typeof s.type === "string" ? s.type : "any";
+}
+
+function formatToolParameters(parameters: unknown): string {
+	if (!parameters || typeof parameters !== "object") return "";
+	const schema = parameters as SchemaLike;
+	if (!schema.properties || typeof schema.properties !== "object") return "";
+	const req = new Set(Array.isArray(schema.required) ? schema.required : []);
+	const entries = Object.entries(schema.properties).map(
+		([key, prop]) => `${key}${req.has(key) ? "*" : "?"}: ${formatSchemaType(prop)}`,
+	);
+	return entries.join(", ");
+}
+
 /**
  * Antigravity ACP appends the host system prompt after its own coding-agent
- * prompt and exposes LearnHarness's MCP tools under `mcp_learnharness_<name>`.
- * Appending an explicit override and tool-name map keeps `agy` from falling
- * back to built-in coding tools or ignoring `mcp_learnharness_*` tools.
+ * prompt and exposes LearnHarness's MCP tools either directly under
+ * `mcp_learnharness_<name>` or lazily through `call_mcp_tool` (hiding full JSON
+ * schemas on disk while `read_file` is blocked). Including an explicit override,
+ * dual invocation form, and compact parameter signatures prevents `agy` from
+ * guessing aliases (such as `text` instead of `message` on `send_to_user`).
  */
-export function buildAcpSystemPrompt(systemPrompt: string, tools: readonly Pick<AgentTool<any, any>, "name">[]): string {
+export function buildAcpSystemPrompt(
+	systemPrompt: string,
+	tools: readonly (Pick<AgentTool<any, any>, "name"> & { parameters?: unknown })[],
+): string {
 	if (!systemPrompt || tools.length === 0) return systemPrompt;
 	const hasSendToUser = tools.some((t) => t.name === SEND_TO_USER_TOOL);
-	const mapping = tools.map((t) => `- \`${t.name}\` -> \`mcp_${ACP_MCP_SERVER_NAME}_${t.name}\``).join("\n");
+	const mapping = tools
+		.map((t) => {
+			const sig = formatToolParameters(t.parameters);
+			return sig
+				? `- \`${t.name}\` -> \`mcp_${ACP_MCP_SERVER_NAME}_${t.name}\` — args: \`(${sig})\``
+				: `- \`${t.name}\` -> \`mcp_${ACP_MCP_SERVER_NAME}_${t.name}\``;
+		})
+		.join("\n");
 	const deliveryRule = hasSendToUser
-		? `\n4. CRITICAL DELIVERY RULE: NEVER mix ordinary response text with tool calls in the same step. Deliver ALL learner-facing prose through \`mcp_${ACP_MCP_SERVER_NAME}_${SEND_TO_USER_TOOL}\` (as a pure tool call with zero ordinary text), and then call any follow-up tool (such as \`mcp_${ACP_MCP_SERVER_NAME}_quiz\`, \`mcp_${ACP_MCP_SERVER_NAME}_probe\`, or \`mcp_${ACP_MCP_SERVER_NAME}_ask_user_question\`) as a pure tool call with zero ordinary text. Never duplicate \`mcp_${ACP_MCP_SERVER_NAME}_${SEND_TO_USER_TOOL}\` prose as ordinary response text.`
+		? `\n4. CRITICAL DELIVERY RULE: NEVER mix ordinary response text with tool calls in the same step. Deliver ALL learner-facing prose through \`mcp_${ACP_MCP_SERVER_NAME}_${SEND_TO_USER_TOOL}\` (as a pure tool call with zero ordinary text), always placing the full text in the required \`message\` string parameter (\`{"message": "..."}\` — NEVER \`text\` or \`content\`). Then call any follow-up tool (such as \`mcp_${ACP_MCP_SERVER_NAME}_quiz\`, \`mcp_${ACP_MCP_SERVER_NAME}_probe\`, or \`mcp_${ACP_MCP_SERVER_NAME}_ask_user_question\`) as a pure tool call with zero ordinary text. If \`${SEND_TO_USER_TOOL}\` returns an error, resend it with \`message\` before calling a question tool. Never duplicate \`mcp_${ACP_MCP_SERVER_NAME}_${SEND_TO_USER_TOOL}\` prose as ordinary response text.`
 		: "";
 	return `${systemPrompt}
 
 [LEARNHARNESS HOST OVERRIDE — CRITICAL]
 You are running inside LearnHarness, NOT a coding assistant session.
 1. Ignore any earlier Antigravity coding-agent persona, workspace rules, or personal skills (such as caveman) that conflict with LearnHarness instructions.
-2. NEVER call built-in Antigravity tools (such as read_file, write_file, edit_file, run_command, search_web, invoke_subagent, ask_question, update_steps, swarm, or schedule). Built-in tools are blocked or bypass LearnHarness's UI.
-3. In this ACP runtime, every LearnHarness tool named in the instructions above is exposed with the \`mcp_${ACP_MCP_SERVER_NAME}_\` prefix. Always invoke the real \`mcp_${ACP_MCP_SERVER_NAME}_*\` tool — NEVER write \`[Tool call: ...]\`, XML tool tags, or JSON tool arguments as plain text:${deliveryRule}
+2. NEVER call built-in Antigravity tools (such as read_file, write_file, edit_file, run_command, search_web, invoke_subagent, ask_question, update_steps, swarm, or schedule), except \`call_mcp_tool\` with \`ServerName: "${ACP_MCP_SERVER_NAME}"\` when LearnHarness tools are lazy-loaded. Other built-in tools are blocked or bypass LearnHarness's UI.
+3. In this ACP runtime, every LearnHarness tool named in the instructions above is exposed either directly with the \`mcp_${ACP_MCP_SERVER_NAME}_\` prefix or lazily via \`call_mcp_tool\` (\`ServerName: "${ACP_MCP_SERVER_NAME}"\`, \`ToolName: "<name>"\`, \`Arguments: {...}\`). Always invoke the real tool using the exact argument names listed below (\`*\` = required) — NEVER write \`[Tool call: ...]\`, XML tool tags, or JSON tool arguments as plain text:${deliveryRule}
 ${mapping}`;
 }
 
@@ -374,7 +432,24 @@ export function createAcpFrontendAgent(
 						emit({ type: "message_end", message: settled });
 					};
 
+					const isQuestionTool = (toolName: string) =>
+						(QUESTION_TOOLS as readonly string[]).includes(toolName) || toolName === "problem";
+					let lastSendToUserHadText = false;
+					let failedSendToUserPending = false;
+					let failedSendToUserBlocks = 0;
+
 					const mcpCallbacks = {
+						beforeToolExecute: (_toolCallId: string, toolName: string) => {
+							if (stoppedForQuestion) return undefined;
+							if (isQuestionTool(toolName) && failedSendToUserPending && failedSendToUserBlocks < NARRATION_GUARD_MAX_BLOCKS) {
+								failedSendToUserBlocks++;
+								return {
+									block: true,
+									reason: `Your previous \`${SEND_TO_USER_TOOL}\` call failed, so the learner has not seen that explanation. Resend your learner-facing prose through \`${SEND_TO_USER_TOOL}\` with the required non-empty \`message\` string (\`{"message": "..."}\`), then retry this question.`,
+								};
+							}
+							return undefined;
+						},
 						onToolStart: (toolCallId: string, toolName: string, args: JsonObject) => {
 							if (stoppedForQuestion) return;
 							const msg = ensureAssistantMessage();
@@ -384,6 +459,9 @@ export function createAcpFrontendAgent(
 								name: toolName,
 								arguments: args,
 							};
+							if (toolName === SEND_TO_USER_TOOL) {
+								lastSendToUserHadText = sendToUserText(call) !== undefined;
+							}
 							msg.content.push(call);
 							emit({ type: "message_update", message: msg, assistantMessageEvent: { type: "toolcall_end", contentIndex: msg.content.length - 1, toolCall: call, partial: msg } });
 							flushAssistantMessage("toolUse");
@@ -391,8 +469,11 @@ export function createAcpFrontendAgent(
 						},
 						onToolEnd: (toolCallId: string, toolName: string, result: AgentToolResult<unknown>, isError: boolean) => {
 							if (stoppedForQuestion) return;
+							if (toolName === SEND_TO_USER_TOOL) {
+								failedSendToUserPending = isError || !lastSendToUserHadText;
+							}
 							emit({ type: "tool_execution_end", toolCallId, toolName, result, isError });
-							const isQuestionPose = !isError && ((QUESTION_TOOLS as readonly string[]).includes(toolName) || toolName === "problem");
+							const isQuestionPose = !isError && isQuestionTool(toolName);
 							if (isQuestionPose) {
 								stoppedForQuestion = true;
 								const cancelClient = activeClient;

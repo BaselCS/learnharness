@@ -3,7 +3,7 @@ import * as http from "node:http";
 import type { AddressInfo } from "node:net";
 
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
-import type { ImageContent, JsonObject, TextContent } from "@earendil-works/pi-ai";
+import { validateToolArguments, type ImageContent, type JsonObject, type TextContent, type ToolCall } from "@earendil-works/pi-ai";
 import type { CallToolResult, Tool as McpTool } from "@modelcontextprotocol/sdk/types.js";
 
 export const ACP_MCP_SERVER_NAME = "learnharness";
@@ -19,6 +19,7 @@ export type AcpMcpServerConfig = {
 };
 
 export type DirectMcpCallbacks = {
+	beforeToolExecute?: (toolCallId: string, toolName: string, args: JsonObject) => { block: boolean; reason?: string } | undefined;
 	onToolStart?: (toolCallId: string, toolName: string, args: JsonObject) => void;
 	onToolEnd?: (toolCallId: string, toolName: string, result: AgentToolResult<unknown>, isError: boolean) => void;
 };
@@ -163,7 +164,10 @@ export async function createDirectMcpServer(
 			}
 
 			const toolCallId = `agy_${randomUUID()}`;
-			const args = (params?.arguments ?? {}) as JsonObject;
+			const incomingArgs = params?.arguments === undefined ? {} : params.arguments;
+			const fallbackArgs: JsonObject = incomingArgs && typeof incomingArgs === "object" && !Array.isArray(incomingArgs)
+				? (incomingArgs as JsonObject)
+				: {};
 			const controller = new AbortController();
 			res.on("close", () => {
 				if (!res.writableEnded) controller.abort();
@@ -171,10 +175,61 @@ export async function createDirectMcpServer(
 
 			const runCall = async () => {
 				if (controller.signal.aborted || res.writableEnded) return;
-				activeCallbacks?.onToolStart?.(toolCallId, name, args);
+				let started = false;
+				let emittedArgs: JsonObject = fallbackArgs;
 
 				try {
-					const result = await tool.execute(toolCallId, args, controller.signal);
+					// Mirror pi-agent-core's prepareToolCall contract: heal encoded
+					// arguments first, then run JSON Schema / TypeBox validation so
+					// malformed lazy MCP calls (e.g. send_to_user with `text` instead
+					// of `message`) fail loudly instead of silently succeeding.
+					const prepared = tool.prepareArguments ? tool.prepareArguments(incomingArgs) : incomingArgs;
+					let validated: unknown = prepared;
+					if (tool.parameters && typeof tool.parameters === "object") {
+						const candidateCall: ToolCall = {
+							type: "toolCall",
+							id: toolCallId,
+							name,
+							arguments: prepared as Record<string, any>,
+						};
+						try {
+							validated = validateToolArguments(tool, candidateCall);
+						} catch (validationError) {
+							const baseMessage = validationError instanceof Error ? validationError.message : String(validationError);
+							const schemaHint = Object.keys(tool.parameters as Record<string, unknown>).length > 0
+								? `\n\nExpected inputSchema:\n${JSON.stringify(tool.parameters)}`
+								: "";
+							throw new Error(`${baseMessage}${schemaHint}`);
+						}
+					}
+					emittedArgs = validated && typeof validated === "object" && !Array.isArray(validated)
+						? (validated as JsonObject)
+						: fallbackArgs;
+
+					const decision = activeCallbacks?.beforeToolExecute?.(toolCallId, name, emittedArgs);
+					started = true;
+					activeCallbacks?.onToolStart?.(toolCallId, name, emittedArgs);
+
+					if (decision?.block) {
+						const reason = decision.reason || `Tool "${name}" execution was blocked`;
+						const blockedResult: AgentToolResult<unknown> = {
+							content: [{ type: "text", text: reason }],
+							details: null,
+							isError: true,
+						};
+						activeCallbacks?.onToolEnd?.(toolCallId, name, blockedResult, true);
+						sendJson(res, 200, {
+							jsonrpc: "2.0",
+							id,
+							result: {
+								content: [{ type: "text", text: reason }],
+								isError: true,
+							} satisfies CallToolResult,
+						});
+						return;
+					}
+
+					const result = await tool.execute(toolCallId, emittedArgs, controller.signal);
 					const isError = Boolean((result as { isError?: boolean }).isError);
 					activeCallbacks?.onToolEnd?.(toolCallId, name, result, isError);
 					sendJson(res, 200, {
@@ -186,6 +241,9 @@ export async function createDirectMcpServer(
 						} satisfies CallToolResult,
 					});
 				} catch (error) {
+					if (!started) {
+						activeCallbacks?.onToolStart?.(toolCallId, name, emittedArgs);
+					}
 					const message = error instanceof Error ? error.message : String(error);
 					const errorResult: AgentToolResult<unknown> = {
 						content: [{ type: "text", text: message }],

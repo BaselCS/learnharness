@@ -4,7 +4,9 @@ import { PassThrough } from "node:stream";
 import test from "node:test";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 
-import { buildAcpSystemPrompt, isLearnHarnessPermissionRequest } from "../src/agent/antigravity/acp-agent.ts";
+import { Type } from "typebox";
+
+import { buildAcpSystemPrompt, createAcpFrontendAgent, isLearnHarnessPermissionRequest } from "../src/agent/antigravity/acp-agent.ts";
 import { AcpClient } from "../src/agent/antigravity/acp-client.ts";
 import { resolveAntigravityBinary } from "../src/agent/antigravity/binary.ts";
 import { ConcurrencySemaphore } from "../src/agent/antigravity/concurrency.ts";
@@ -13,7 +15,8 @@ import { createDirectMcpServer } from "../src/agent/antigravity/mcp-server.ts";
 import { clearDiscoveredAntigravityModels, parseDiscoveredAcpModels, recordDiscoveredAcpModels } from "../src/agent/antigravity/models-discovery.ts";
 import { ANTIGRAVITY_MODELS, getAntigravityModels, toAcpModelId } from "../src/agent/antigravity/provider.ts";
 import { hasNonEmptyPromptBlocks, toAcpPromptBlocks } from "../src/agent/antigravity/transcript.ts";
-import { needsSendToUser, sendToUserApplies } from "../src/agent/tools/send-to-user.ts";
+import { needsSendToUser, sendToUserApplies, sendToUserTool } from "../src/agent/tools/send-to-user.ts";
+import { withArgumentHeal } from "../src/agent/tools/heal.ts";
 import { ANTIGRAVITY_MINIMUM_VERSION, ANTIGRAVITY_PROVIDER } from "../src/core/contracts/antigravity.ts";
 import { toLlmMessages } from "../src/core/native-messages.ts";
 
@@ -462,4 +465,191 @@ test("ConcurrencySemaphore enforces FIFO limit and cleans up aborted waiters", a
 	release2();
 	assert.equal(sem.activeCount, 0);
 	assert.equal(sem.pendingCount, 0);
+});
+
+test("buildAcpSystemPrompt includes lazy call_mcp_tool instructions, message field guidance, and compact parameter signatures", () => {
+	const quizSchema = Type.Object({
+		nodeId: Type.String(),
+		type: Type.Union([Type.Literal("predict"), Type.Literal("check")]),
+		options: Type.Array(Type.Object({ label: Type.String(), value: Type.Optional(Type.String()) })),
+		details: Type.Optional(Type.String()),
+	});
+	const prompt = buildAcpSystemPrompt("Base instructions", [
+		sendToUserTool,
+		{ name: "quiz", parameters: quizSchema },
+	]);
+	assert.match(prompt, /call_mcp_tool/);
+	assert.match(prompt, /ServerName: "learnharness"/);
+	assert.match(prompt, /message\*: string/);
+	assert.match(prompt, /NEVER `text` or `content`/);
+	assert.match(prompt, /quiz` — args: `\(nodeId\*: string, type\*: "predict" \| "check", options\*: Array<\{label\*, value\?\}>, details\?: string\)`/);
+});
+
+test("createDirectMcpServer runs prepareArguments and validates schemas (rejecting malformed send_to_user)", async () => {
+	const events: Array<{ kind: string; name: string; args?: unknown; isError?: boolean }> = [];
+	const executedArgs: unknown[] = [];
+	const healedTool = withArgumentHeal({
+		name: "tagged",
+		label: "tagged",
+		description: "test healed tool",
+		parameters: Type.Object({
+			mode: Type.Union([Type.Literal("predict"), Type.Literal("check")]),
+			items: Type.Array(Type.String()),
+		}),
+		execute: async (_id, params) => {
+			executedArgs.push(params);
+			return { content: [{ type: "text", text: "ok" }], details: null };
+		},
+	});
+	const server = await createDirectMcpServer([withArgumentHeal(sendToUserTool), healedTool], {
+		onToolStart: (_id, name, args) => events.push({ kind: "start", name, args }),
+		onToolEnd: (_id, name, _res, isError) => events.push({ kind: "end", name, isError }),
+	});
+
+	const rpc = async (id: number, name: string, args: unknown) => {
+		const res = await fetch(server.mcpServer.url, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: server.mcpServer.headers[0]!.value,
+			},
+			body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }),
+		});
+		return res.json() as Promise<{ result: { isError: boolean; content: Array<{ type: string; text: string }> } }>;
+	};
+
+	try {
+		// Wrong field name (`text` instead of `message`) must fail loudly with schema hint.
+		const wrongKey = await rpc(1, "send_to_user", { text: "Hidden explanation" });
+		assert.equal(wrongKey.result.isError, true);
+		assert.match(wrongKey.result.content[0]!.text, /message/);
+		assert.match(wrongKey.result.content[0]!.text, /Expected inputSchema/);
+
+		// Whitespace-only `message` must also fail validation.
+		const blank = await rpc(2, "send_to_user", { message: "   \n\t  " });
+		assert.equal(blank.result.isError, true);
+
+		// Valid `send_to_user` passes through normally.
+		const valid = await rpc(3, "send_to_user", { message: "Visible explanation" });
+		assert.equal(valid.result.isError, false);
+		assert.equal(valid.result.content[0]!.text, "Message received for display.");
+
+		// JSON-encoded arguments are healed via prepareArguments prior to validation and execution.
+		const healed = await rpc(4, "tagged", { mode: '"check"', items: '["a","b"]' });
+		assert.equal(healed.result.isError, false);
+		assert.deepEqual(executedArgs, [{ mode: "check", items: ["a", "b"] }]);
+		assert.deepEqual(
+			events.map((e) => `${e.kind}:${e.name}${e.isError !== undefined ? `:${e.isError}` : ""}`),
+			[
+				"start:send_to_user",
+				"end:send_to_user:true",
+				"start:send_to_user",
+				"end:send_to_user:true",
+				"start:send_to_user",
+				"end:send_to_user:false",
+				"start:tagged",
+				"end:tagged:false",
+			],
+		);
+		assert.deepEqual(events[6]?.args, { mode: "check", items: ["a", "b"] });
+	} finally {
+		await server.close();
+	}
+});
+
+test("createAcpFrontendAgent blocks a question tool after a failed send_to_user until prose is delivered", async () => {
+	let quizExecutions = 0;
+	let cancelled = false;
+	const quizTool = {
+		name: "quiz",
+		label: "quiz",
+		description: "pose quiz",
+		parameters: Type.Object({ question: Type.String() }),
+		execute: async () => {
+			quizExecutions++;
+			return { content: [{ type: "text" as const, text: "Question posed" }], details: null };
+		},
+	};
+	const callOutcomes: Array<{ step: string; isError: boolean; text: string }> = [];
+
+	const fakeRunAcp = () => {
+		const stdin = new PassThrough();
+		const stdout = new PassThrough();
+		const stderr = new PassThrough();
+		const child = Object.assign(new EventEmitter(), {
+			stdin,
+			stdout,
+			stderr,
+			kill: () => true,
+		}) as unknown as ChildProcessWithoutNullStreams;
+
+		let mcpUrl = "";
+		let mcpAuth = "";
+		let buf = "";
+
+		const callMcp = async (id: number, name: string, args: unknown) => {
+			const res = await fetch(mcpUrl, {
+				method: "POST",
+				headers: { "Content-Type": "application/json", Authorization: mcpAuth },
+				body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }),
+			});
+			const json = await res.json() as { result: { isError: boolean; content: Array<{ text: string }> } };
+			return { isError: json.result.isError, text: json.result.content[0]?.text ?? "" };
+		};
+
+		stdin.on("data", (chunk: Buffer) => {
+			buf += chunk.toString("utf8");
+			const lines = buf.split("\n");
+			buf = lines.pop() ?? "";
+			for (const line of lines) {
+				if (!line.trim()) continue;
+				const msg = JSON.parse(line) as { id?: number; method: string; params?: Record<string, any> };
+				if (msg.method === "initialize") {
+					stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } })}\n`);
+				} else if (msg.method === "session/new") {
+					const srv = msg.params?.mcpServers?.[0];
+					mcpUrl = srv.url;
+					mcpAuth = srv.headers[0].value;
+					stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "s1", models: { currentModelId: "gemini-4-hydrogen-medium" } } })}\n`);
+				} else if (msg.method === "session/cancel") {
+					cancelled = true;
+				} else if (msg.method === "session/prompt") {
+					void (async () => {
+						const r1 = await callMcp(1, "send_to_user", { text: "Wrong key prose" });
+						callOutcomes.push({ step: "bad_send", ...r1 });
+						const r2 = await callMcp(2, "quiz", { question: "Q1?" });
+						callOutcomes.push({ step: "blocked_quiz", ...r2 });
+						const r3 = await callMcp(3, "send_to_user", { message: "Right key prose" });
+						callOutcomes.push({ step: "good_send", ...r3 });
+						const r4 = await callMcp(4, "quiz", { question: "Q1?" });
+						callOutcomes.push({ step: "allowed_quiz", ...r4 });
+						await new Promise((r) => setImmediate(r));
+						stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } })}\n`);
+					})();
+				}
+			}
+		});
+		return child;
+	};
+
+	const baseAgent = {
+		state: {
+			systemPrompt: "Teach clearly.",
+			model: { id: "gemini-4-hydrogen", provider: ANTIGRAVITY_PROVIDER, api: "antigravity-acp" },
+			thinkingLevel: "medium",
+			tools: [withArgumentHeal(sendToUserTool), quizTool],
+			messages: [{ id: "u1", role: "user", content: "Explain AsyncSession", timestamp: 1 }],
+		},
+	} as never;
+
+	const agent = createAcpFrontendAgent(baseAgent, { runAcp: fakeRunAcp });
+	await agent.continue();
+
+	assert.equal(callOutcomes[0]?.isError, true);
+	assert.equal(callOutcomes[1]?.isError, true);
+	assert.match(callOutcomes[1]!.text, /send_to_user/);
+	assert.equal(callOutcomes[2]?.isError, false);
+	assert.equal(callOutcomes[3]?.isError, false);
+	assert.equal(quizExecutions, 1);
+	assert.equal(cancelled, true);
 });
