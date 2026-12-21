@@ -2,11 +2,13 @@
 
 import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { HostDialog } from "@/components/host-dialog";
+import { useT } from "@/components/i18n";
+import { translate } from "@/src/core";
 
 /** The 409 extraction_running line (owner phrasing, node interlude):
  *  the server's error names the extraction; the ACTIVITY DOCK is the
  *  surface the user actually watches drain. Exported pure for pins. */
-export const EXTRACTION_RETRY_LINE = "An extraction is running — try again when the activity dock drains.";
+export const EXTRACTION_RETRY_LINE = translate("en", "graph.deleteNode.extractionRunning");
 
 /**
  * Node deletion (node interlude, Platform's 50bfcba engine) — the
@@ -48,6 +50,7 @@ export function DeleteNodeBody({
 	onRun: () => void;
 	renderFrame?: (frame: ReactElement<{ children: ReactNode }>) => ReactNode;
 }) {
+	const t = useT();
 	const frame = (
 		<div
 			role="dialog"
@@ -77,15 +80,15 @@ export function DeleteNodeBody({
 				) : (
 					<code data-testid="node-names-code" className="font-mono text-sm text-foreground">
 						{nodes.slice(0, 8).map((n) => n.name).join(", ")}
-						{nodes.length > 8 ? `, and ${nodes.length - 8} more` : ""}
+						{nodes.length > 8 ? t("graph.deleteNode.andMore", { n: nodes.length - 8 }) : ""}
 					</code>
 				)}
 			</div>
 			{folders.length > 0 && <p className="mt-2 text-sm" data-testid="folder-removal-names">Empty folders: {folders.map((f) => f.name).join(", ")}</p>}
 			{nodes.length > 0 && <p className="mt-2 text-sm text-muted-foreground" data-testid="node-permanence-line">
 				{nodes.length === 1
-					? "This permanently deletes the node — this cannot be undone."
-					: `This permanently deletes all ${nodes.length} nodes — this cannot be undone.`}
+					? t("graph.deleteNode.permanence.one")
+					: t("graph.deleteNode.permanence.other", { n: nodes.length })}
 			</p>}
 			<p className="mt-2 text-xs text-muted-foreground" data-testid="folder-removal-explanation">
 				{folders.length > 0 ? "Only the named empty folders are removed. " : ""}Sessions, imported source records, and non-empty folders are kept.
@@ -97,7 +100,7 @@ export function DeleteNodeBody({
 					className="mt-3 rounded-sm border border-border/60 px-3 py-2 text-xs"
 				>
 					<span className="text-foreground">
-						{failure.code === "extraction_running" ? EXTRACTION_RETRY_LINE : failure.error}
+						{failure.code === "extraction_running" ? t("graph.deleteNode.extractionRunning") : failure.error}
 					</span>
 					<button
 						type="button"
@@ -106,7 +109,7 @@ export function DeleteNodeBody({
 						disabled={busy}
 						className="ml-3 text-xs text-foreground underline-offset-2 hover:underline disabled:opacity-40"
 					>
-						Try again
+						{t("graph.delete.retry")}
 					</button>
 				</div>
 			)}
@@ -118,7 +121,7 @@ export function DeleteNodeBody({
 					disabled={busy}
 					className="rounded-sm px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
 				>
-					Cancel
+					{t("graph.delete.cancel")}
 				</button>
 				<button
 					type="button"
@@ -130,7 +133,7 @@ export function DeleteNodeBody({
 					// refusal banner): border + text, fill on hover.
 					className="rounded-sm border border-destructive/50 bg-destructive/10 px-3 py-1.5 text-xs text-destructive transition-colors hover:bg-destructive/20 disabled:opacity-40"
 				>
-					{busy ? "Deleting…" : "Delete"}
+					{busy ? t("graph.delete.deleting") : t("graph.delete.confirm")}
 				</button>
 			</div>
 		</div>
@@ -160,6 +163,7 @@ export function DeleteNodeDialog({
 	 *  selection-side callers can prune. */
 	onDeleted: (nodeIds: string[], graphRevision: number) => void;
 }) {
+	const t = useT();
 	const [busy, setBusy] = useState(false);
 	const hasItems = Boolean(nodes?.length || folders.length);
 	const [failure, setFailure] = useState<{ code: string; error: string } | null>(null);
@@ -193,7 +197,7 @@ export function DeleteNodeDialog({
 					graphRevision?: number;
 				};
 				if (!res.ok) {
-					setFailure({ code: body.code ?? "error", error: body.error ?? `Delete failed (${res.status})` });
+					setFailure({ code: body.code ?? "error", error: body.error ?? t("graph.delete.failed", { status: res.status }) });
 					setBusy(false);
 					if (dead.length > 0) onDeleted(dead, revision);
 					return;

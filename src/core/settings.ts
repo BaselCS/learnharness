@@ -38,6 +38,7 @@ import type { ChatSettings } from "./contracts/chat.ts";
 import { isSearchEngineId, type SearchEngineId } from "./search.ts";
 import { isDictationLanguage, isDictationEngineId, isGroqDictationModel, type DictationEngineId, type DictationLanguage, type GroqDictationModel } from "./dictation.ts";
 import { parseFileAccessSettings, type FileAccessSettings } from "./file-access.ts";
+import { isAppLanguage, type AppLanguage } from "./i18n.ts";
 import { COLOR_OVERRIDE_KEYS, isThemeId, type AppearanceColorOverrides } from "./themes.ts";
 import type { KeyAction } from "./keyboard.ts";
 
@@ -347,8 +348,10 @@ export const ROLE_SLOT: Readonly<Record<ModelRole, ModelSlotName>> = {
 /** General settings — app-level behavior. Version DISPLAY and plans login
  *  live outside the record (package.json / auth.json) by owner decision. */
 export interface GeneralSettings {
-	/** Automatic startup/24h update checks (default ON). Manual checks bypass this. */
+	/** Automatic startup/24h update checks (disabled in custom Arabic build). */
 	autoUpdate?: boolean;
+	/** UI language (default "ar"). Only affects the interface, never agent prompts. */
+	language?: AppLanguage;
 }
 
 /** One app-wide dictation preference, shared by every composer. */
@@ -611,7 +614,7 @@ export interface FactorySettings {
 export const FACTORY_SETTINGS: FactorySettings = {
 	version: CURRENT_SETTINGS_VERSION,
 	agent: { workerRequestConcurrency: 8 },
-	general: { autoUpdate: true },
+	general: { autoUpdate: false, language: "ar" },
 	dictation: { engine: "deepgram", language: "en", customBaseUrl: "", customModel: "", groqModel: "whisper-large-v3-turbo" },
 	appearance: {
 		theme: "default",
@@ -665,6 +668,7 @@ function sanitizeGeneral(raw: Record<string, unknown>): GeneralSettings {
 	const out: GeneralSettings = {};
 	const autoUpdate = boolOrDrop(raw.autoUpdate);
 	if (autoUpdate !== undefined) out.autoUpdate = autoUpdate;
+	if (isAppLanguage(raw.language)) out.language = raw.language;
 	return out;
 }
 

@@ -43,6 +43,8 @@ import { chartSize, useChartFont, useSessionMermaid } from "@/components/session
 import { Hint } from "@/components/ui/hint";
 import { BUILTIN_MERMAID_LANGUAGE, PluginCodeBlock } from "@/components/plugin-renderers";
 
+import { useT } from "@/components/i18n";
+
 /** Local rendering profile for host-mounted, display-only Markdown. Ordinary
  * transcript rendering (including SSR/static Streamdown) stays interactive. */
 export const MarkdownDisplayOnlyContext = createContext(false);
@@ -160,6 +162,7 @@ function fencedMarkdown(language: string, meta: string, source: string): string 
  *  chrome, no zoom pill — zoom/pan lives in the session overlay. While the
  *  fence is still streaming, a quiet skeleton avoids doomed parses. */
 function MermaidInline({ chart, getSource }: { chart: string; getSource: () => string }) {
+	const t = useT();
 	const displayOnly = useContext(MarkdownDisplayOnlyContext);
 	const chartId = useId();
 	const holderRef = useRef<HTMLDivElement>(null);
@@ -208,12 +211,12 @@ function MermaidInline({ chart, getSource }: { chart: string; getSource: () => s
 					<Hint
 					// Full-screen overlay copy (tooltip wave) — "session view" was
 					// internal direction-speak for the same thing.
-					label="Open full-screen"
+					label={t("artifacts.md.openFullScreen")}
 					side="bottom"
 				>
 <button
 						type="button"
-						aria-label="Expand diagram"
+						aria-label={t("artifacts.md.expandDiagram")}
 						data-testid="md-mermaid-expand"
 												className="flex size-6 items-center justify-center rounded-md text-muted-foreground/70 opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/md:opacity-100"
 						onClick={(e) => {
@@ -264,7 +267,7 @@ export function MarkdownCode(props: ComponentProps<"code"> & ExtraProps & { pass
 	const startLine = startMatch ? Number.parseInt(startMatch[1]!, 10) : undefined;
 	const lineNumbers = !/\bnoLineNumbers\b/.test(meta);
 	const fallback = (
-		<div className="group/md relative" data-testid="md-code">
+		<div className="group/md relative" data-testid="md-code" dir="ltr">
 			{!displayOnly && !passive && <CopyCorner className="absolute top-1.5 right-2 z-10" getText={() => source} label="Copy code" />}
 			<CodeBlock
 				code={source}
@@ -512,6 +515,7 @@ export function tableNodeToMarkdown(node: HastElement): string {
  *  horizontal-scroller for wide ones, with the corner copy. The copy
  *  serializes the semantic tree, with the library's DOM extractor as fallback. */
 export function MarkdownTable(props: ComponentProps<"table"> & ExtraProps) {
+	const t = useT();
 	const displayOnly = useContext(MarkdownDisplayOnlyContext);
 	const { children, node, ...rest } = props;
 	const ref = useRef<HTMLTableElement>(null);
@@ -524,8 +528,8 @@ export function MarkdownTable(props: ComponentProps<"table"> & ExtraProps) {
 				// offset, so it straddled the top outline). 4px inset, z above the
 				// cells it hovers over; the scroll container stays under it (the
 				// corner is fixed to the wrapper, not the scrolling table).
-				className="absolute top-1 right-1 z-10"
-				label="Copy table"
+				className="absolute top-1 right-1 z-10 rtl:right-auto rtl:left-1"
+				label={t("artifacts.md.copyTable")}
 				getText={() => markdown ?? (ref.current ? tableDataToMarkdown(extractTableDataFromElement(ref.current)) : "")}
 			/>}
 			<div className="overflow-x-auto">
@@ -555,6 +559,7 @@ export function MarkdownTable(props: ComponentProps<"table"> & ExtraProps) {
  *  annotation) in standalone display delimiters. No re-parse.
  *  Every other span passes through untouched. */
 export function MathDisplay(props: ComponentProps<"span"> & ExtraProps) {
+	const t = useT();
 	const displayOnly = useContext(MarkdownDisplayOnlyContext);
 	const { children, className, node, ...rest } = props;
 	const ref = useRef<HTMLSpanElement>(null);
@@ -575,8 +580,8 @@ export function MathDisplay(props: ComponentProps<"span"> & ExtraProps) {
 		// real box; z-10 keeps it above the equation spans it overlays.
 		<span className="group/md relative block z-0" data-testid="md-math">
 			{!displayOnly && <CopyCorner
-				className="absolute top-0 right-0 z-10"
-				label="Copy equation source"
+				className="absolute top-0 right-0 z-10 rtl:right-auto rtl:left-0"
+				label={t("artifacts.md.copyEquation")}
 				getText={() => {
 					const tex = ref.current?.querySelector(".katex[data-tex]")?.getAttribute("data-tex")
 						?? ref.current?.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
@@ -609,10 +614,28 @@ export function MarkdownStrong(props: ComponentProps<"strong"> & ExtraProps) {
 	);
 }
 
+/** Markdown images rendered with <span> wrapper rather than <div> to prevent
+ *  DOM hydration nesting violations (<div> inside <p>). */
+export function MarkdownImage(props: ComponentProps<"img"> & ExtraProps) {
+	const { src, alt, className, node, ...rest } = props;
+	return (
+		<span className="group/img relative my-4 inline-block max-w-full" data-streamdown="image-wrapper">
+			<img
+				src={src}
+				alt={alt ?? ""}
+				className={cn("max-h-96 w-auto max-w-full rounded-lg object-contain", className)}
+				loading="lazy"
+				{...rest}
+			/>
+		</span>
+	);
+}
+
 export const mdComponents = {
 	code: MarkdownCode,
 	table: MarkdownTable,
 	span: MathDisplay,
 	strong: MarkdownStrong,
 	blockquote: MarkdownBlockquote,
+	img: MarkdownImage,
 };

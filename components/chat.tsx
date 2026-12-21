@@ -148,6 +148,8 @@ import {
 import { ReadingThinkingField } from "@/components/reading-thinking";
 import { toggleAllDisclosures } from "@/components/disclosure-store";
 
+import { useT } from "@/components/i18n";
+
 /**
  * Width tokens (wave-5 reskin, owner decision): the teaching PROSE spans the
  * full session width with a thin px-6 margin; the composer/question DOCK is
@@ -309,6 +311,7 @@ export function Chat({
 	 *  only decides whether the pill rides the composer. */
 	initialConfigured?: boolean;
 }) {
+	const t = useT();
 	// Reattach plumbing (background-turn runner wave): the hook holds the
 	// settled terminal's callback — a stable ref assigned below, once
 	// syncFromServer exists (refs, not closures: no stale capture).
@@ -2171,8 +2174,8 @@ export function Chat({
 								onBlur={() => void commitRename(titleDraft)}
 								spellCheck={false}
 								data-plugin-chrome-title
-								aria-label="Session title"
-								title="Rename this session"
+								aria-label={t("chat.header.titleAria")}
+								title={t("chat.header.renameTitle")}
 								className="lh-no-drag min-w-[8ch] max-w-[70%] shrink-0 bg-transparent font-title text-3xl tracking-tight caret-current outline-none [field-sizing:content]"
 							/>
 							{/* flex-1 spacer during rename too, so the chips stay at
@@ -2184,7 +2187,7 @@ export function Chat({
 					<>
 						<Hint
 							// F2 renames (registry) — surfaced on the hover.
-							label="Rename session"
+							label={t("chat.header.renameHint")}
 							action="rename-session"
 							side="bottom"
 						>
@@ -2195,7 +2198,7 @@ export function Chat({
 								setRenaming(true);
 							}}
 							data-plugin-chrome-title
-							className="lh-no-drag -mx-1.5 min-w-4 shrink cursor-text truncate rounded-md px-1.5 text-left font-title text-3xl tracking-tight transition-colors hover:bg-accent"
+							className="lh-no-drag -mx-1.5 min-w-4 shrink cursor-text truncate rounded-md px-1.5 text-start font-title text-3xl tracking-tight transition-colors hover:bg-accent"
 						>
 							{titleText}
 							</button>
@@ -2226,7 +2229,7 @@ export function Chat({
 								)}
 							>
 								<WaypointsIcon className="size-3.5 text-primary" aria-hidden />
-								Plan
+								{t("chat.header.planChip")}
 							</button>
 						</Hint>
 					)}
@@ -2248,7 +2251,7 @@ export function Chat({
 							className="pointer-events-none flex shrink-0 select-none items-center gap-1 text-xs font-medium uppercase tracking-wide text-muted-foreground"
 						>
 							<DumbbellIcon className="size-3" />
-							Practice
+							{t("chat.header.practiceTag")}
 						</span>
 					) : (
 						<PhaseChip phase={phases.at(-1) ?? "probe"} />
@@ -2347,7 +2350,7 @@ export function Chat({
 										onClick={() => setSetupOpen(true)}
 										className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
 									>
-										Set up your models
+										{t("chat.setup.cta")}
 									</button>
 								</div>
 							)
@@ -2376,7 +2379,7 @@ export function Chat({
 							// applies.
 							nextProblem={nextReady}
 							onNext={sendNext}
-							placeholder={nextReady ? "Ask anything, or press Enter for the next one." : undefined}
+							placeholder={nextReady ? t("chat.composer.nextPlaceholder") : undefined}
 						/>
 					}
 					onSubmitAnswer={(output) => {
@@ -3342,7 +3345,7 @@ export function DockOverlay({
 				    back in. Stop its left edge at right-4 when the flank runs
 				    out, so the button and its hidden SVG probe stay in the log. */}
 				{(pending || pluginQuestion) && plan && (
-					<Hint label="Open the full plan" side="bottom">
+					<Hint label="Open plan" side="bottom">
 <button
 						type="button"
 						data-testid="plan-marginalia"

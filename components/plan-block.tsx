@@ -27,6 +27,8 @@ import { createDockablePageWidget, PageWidgetPin, useWidgetDocked, type Dockable
 import { findSurfaceBoundary } from "./plugin-surface-targets";
 import { NATIVE_PLAN_IDENTITY } from "./session-plan-opening";
 
+import { useT } from "@/components/i18n";
+
 /**
  * PLAN BLOCKS — the plan lives in the chat (wave 4): persisted
  * `data-plan-block` parts render as DAG blocks in the transcript flow, and
@@ -383,7 +385,7 @@ export function PlanDiagram({
 						: {}),
 			}}
 			role={nodeLink ? "group" : "img"}
-			aria-label="Plan diagram"
+			aria-label="Session plan diagram"
 		>
 			<defs>
 				<marker
@@ -530,12 +532,13 @@ export function PlanBlock({ data, onOpen }: { data: PlanBlockData; onOpen: () =>
 	const statusOf = (id: string): PlanNodeStatus => statusMap.get(id) ?? "upcoming";
 	const plan = usePlanLayout(data);
 	const { appearance } = useAppearance();
+	const t = useT();
 	return (
-		<Hint label="Open the full plan" side="bottom">
+		<Hint label={t("composer.plan.openFull")} side="bottom">
 <button
 			type="button"
 			data-testid="plan-block-full"
-			aria-label="Open the full plan"
+			aria-label={t("composer.plan.openFull")}
 			onClick={onOpen}
 			className="block w-full text-left"
 		>
@@ -806,6 +809,7 @@ export function PlanPopup({ messages, onClose, nodeLink, onFollowNode, dock, onD
 	};
 
 	const markerId = useId().replace(/[^a-zA-Z0-9-]/g, "");
+	const t = useT();
 
 	return (
 		<InteractionLayerOwner.Provider value={docked ? null : layer.id}>
@@ -860,20 +864,20 @@ export function PlanPopup({ messages, onClose, nodeLink, onFollowNode, dock, onD
 						<div className="pointer-events-none absolute inset-x-2 bottom-2 flex flex-wrap items-end justify-between gap-2">
 							<span className="min-w-0 text-xs text-muted-foreground/60">Drag to pan · scroll to zoom</span>
 							<div className="ml-auto flex max-w-full flex-wrap justify-end gap-1">
-								<Hint label="Zoom out" side="bottom">
+								<Hint label={t("composer.plan.zoomOut")} side="bottom">
 									<button
 										type="button"
-										aria-label="Zoom out"
+										aria-label={t("composer.plan.zoomOut")}
 										onClick={() => stepZoom(1 / 1.25)}
 										className="pointer-events-auto flex size-7 items-center justify-center rounded-md border border-border/70 bg-card/80 text-muted-foreground backdrop-blur transition-colors hover:bg-accent hover:text-foreground"
 									>
 										<MinusIcon className="size-3.5" />
 									</button>
 								</Hint>
-								<Hint label="Fit plan to screen" side="bottom">
+								<Hint label={t("composer.plan.fit")} side="bottom">
 									<button
 										type="button"
-										aria-label="Fit plan to screen"
+										aria-label={t("composer.plan.fit")}
 										onClick={fitView}
 										data-testid="plan-popup-fit"
 										className="pointer-events-auto flex size-7 items-center justify-center rounded-md border border-border/70 bg-card/80 text-muted-foreground backdrop-blur transition-colors hover:bg-accent hover:text-foreground"
@@ -881,10 +885,10 @@ export function PlanPopup({ messages, onClose, nodeLink, onFollowNode, dock, onD
 										<MaximizeIcon className="size-3.5" />
 									</button>
 								</Hint>
-								<Hint label="Zoom in" side="bottom">
+								<Hint label={t("composer.plan.zoomIn")} side="bottom">
 									<button
 										type="button"
-										aria-label="Zoom in"
+										aria-label={t("composer.plan.zoomIn")}
 										onClick={() => stepZoom(1.25)}
 										className="pointer-events-auto flex size-7 items-center justify-center rounded-md border border-border/70 bg-card/80 text-muted-foreground backdrop-blur transition-colors hover:bg-accent hover:text-foreground"
 									>
@@ -896,7 +900,7 @@ export function PlanPopup({ messages, onClose, nodeLink, onFollowNode, dock, onD
 					</>
 				) : (
 					<div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-						No plan in this session yet.
+						{t("composer.plan.empty")}
 					</div>
 				)}
 			</div>

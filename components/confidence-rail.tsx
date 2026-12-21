@@ -2,6 +2,8 @@ import type { CSSProperties, HTMLAttributes, KeyboardEventHandler } from "react"
 import { cn } from "@/lib/utils";
 import { CONFIDENCE_STOPS } from "@/src/core";
 
+import { useDirection } from "@/components/i18n";
+
 /**
  * The confidence RAIL — the slider's paint, shared by two surfaces so they
  * can never drift apart (owner, 2026-10-01):
@@ -36,16 +38,18 @@ export const CONFIDENCE_COLORS: readonly string[] = [
 const RAIL_TICK = "color-mix(in oklab, var(--foreground) 35%, transparent)";
 
 /** The rail's paint for a stop value (0–100). */
-export function confidenceRailStyle(value: number): CSSProperties {
+export function confidenceRailStyle(value: number, rtl = false): CSSProperties {
 	const color = CONFIDENCE_COLORS[CONFIDENCE_STOPS.indexOf(value)] ?? CONFIDENCE_COLORS[2]!;
+	const angle = rtl ? "270deg" : "90deg";
+	const tickPositions = [30, 50, 70, 90].map((v) => `${rtl ? 100 - v : v}% 0`);
 	return {
 		backgroundColor: "var(--background)",
 		backgroundImage: [
-			`linear-gradient(90deg, ${color} 0%, ${color} ${value}%, transparent ${value}%, transparent 100%)`,
-			...[30, 50, 70, 90].map(() => `linear-gradient(90deg, ${RAIL_TICK}, ${RAIL_TICK})`),
+			`linear-gradient(${angle}, ${color} 0%, ${color} ${value}%, transparent ${value}%, transparent 100%)`,
+			...[30, 50, 70, 90].map(() => `linear-gradient(${angle}, ${RAIL_TICK}, ${RAIL_TICK})`),
 		].join(", "),
 		backgroundSize: ["100% 100%", "1px 100%", "1px 100%", "1px 100%", "1px 100%"].join(", "),
-		backgroundPosition: ["0 0", ...[30, 50, 70, 90].map((p) => `${p}% 0`)].join(", "),
+		backgroundPosition: ["0 0", ...tickPositions].join(", "),
 		backgroundRepeat: "no-repeat",
 	};
 }
@@ -108,13 +112,15 @@ export function ConfidenceReadout({ value, className, ...props }: HTMLAttributes
 }
 
 /** The static rail — the slider's look, disc removed. */
-export function ConfidenceRail({ value, className }: { value: number; className?: string }) {
+export function ConfidenceRail({ value, className, rtl }: { value: number; className?: string; rtl?: boolean }) {
+	const dir = useDirection();
+	const isRtl = rtl ?? (dir === "rtl");
 	return (
 		<div
 			aria-hidden
 			data-testid="confidence-rail"
 			className={cn("h-1.5 w-full rounded-full border border-border", className)}
-			style={confidenceRailStyle(value)}
+			style={confidenceRailStyle(value, isRtl)}
 		/>
 	);
 }

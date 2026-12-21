@@ -42,7 +42,7 @@ function StaticMarkdownImage({ className, src, alt, node, onLoad, onError, ...pr
 // Once initialized, the module-scoped identity stays stable across snapshots.
 let components: typeof mdComponents & { img: typeof StaticMarkdownImage };
 function getComponents() {
-	return components ??= { ...mdComponents, img: StaticMarkdownImage };
+	return components ??= { ...mdComponents, img: StaticMarkdownImage } as typeof mdComponents & { img: typeof StaticMarkdownImage };
 }
 // A selectable option is already a button. Its Markdown may show links,
 // but must never create a second interactive target inside that button.

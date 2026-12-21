@@ -11,6 +11,8 @@ import { PluginWorkerCard } from "@/components/artifacts/plugin-worker-card";
 import { WorkerResultDetails } from "@/components/artifacts/worker-result-presentation";
 import { TranscriptNote } from "@/components/transcript-entry";
 
+import { useT } from "@/components/i18n";
+
 /** Space full failure briefs like the other returned artifact cards, not
  * like the short completion line that a successful brief starts with. */
 export function describeSubagentSteer(message: LhViewMessage) {
@@ -46,6 +48,7 @@ export function SubagentSteerCard({ message, presentation = describeSubagentStee
 	restoreDemo?: boolean;
 	onDemoOpen?(id: string, running: boolean): void;
 }) {
+	const t = useT();
 	const { data, failedBrief } = presentation;
 	// The abort steer (2026-09 dock semantics): its message-type part is
 	// data-subagent-aborted (the custom-message scheme — the part, not
@@ -65,7 +68,7 @@ export function SubagentSteerCard({ message, presentation = describeSubagentStee
 		if (aborted?.data) return <AbortedBadge kind={aborted.data.kind ?? "job"} />;
 		return (
 				<div className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
-				A sub-agent finished, but its result could not be displayed.
+				{t("artifacts.steer.unavailable")}
 			</div>
 		);
 	}
@@ -112,6 +115,7 @@ function AbortedBadge({ kind }: { kind: string }) {
  * the badge marks delivery, the collapsed details carries the full text
  * + consulted pages. */
 function PdfCompleteBadge({ result }: { result: PdfResult }) {
+	const t = useT();
 	// The honest count is READ pages (extract/render — sources v1 split);
 	// the ?? is runtime tolerance for pre-split persisted steers.
 	const readPages = result.pagesRead ?? result.pagesConsulted;

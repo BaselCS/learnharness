@@ -10,6 +10,8 @@ import { SubmittedImages } from "./submitted-images";
 import { PathText } from "@/components/file-path-chip";
 import type { TranscriptEntry } from "./transcript-flow";
 
+import { useT } from "@/components/i18n";
+
 /** Saved before the question was opened, so this is a learner entry in its
  * own right. The transcript places it before the card and owns both seams. */
 export function readingThinkingEntry(key: TranscriptEntry["key"], text?: string, images?: readonly Readonly<ImageContent>[]): TranscriptEntry | null {
@@ -68,7 +70,7 @@ export function LearnerAnswer({ text, images }: { text?: string; images?: readon
  *  every row through the disclosure store. */
 
 export function ThinkingBlock({
-	label = "YOUR THINKING",
+	label,
 	text,
 	images,
 	testId,
@@ -86,6 +88,7 @@ export function ThinkingBlock({
 	inCard?: boolean;
 	className?: string;
 }) {
+	const t = useT();
 	const [open, setOpen] = useDisclosure("userThinking");
 	return (
 		/* The rail GROUPS and the rail IS THE MISSING CHARACTER (owner
@@ -113,7 +116,7 @@ export function ThinkingBlock({
 				aria-expanded={open}
 				className={cn(transcriptDisclosureTriggerClass, "font-medium uppercase tracking-wide")}
 			>
-				{label}
+				{label ?? t("chat.thinking.yours")}
 				<TranscriptChevron />
 			</button>
 			{open && (

@@ -9,17 +9,23 @@ import { ServerEventsProvider } from "@/components/server-events";
 import { AppearanceProvider } from "@/components/settings/appearance";
 import UpdateBanner from "@/components/update-banner";
 import { PluginsProvider } from "@/components/plugins";
-import { readThemeBoot } from "@/src/server";
+import { I18nProvider } from "@/components/i18n";
+import { getLanguageDirection, resolveSettings, translate } from "@/src/core";
+import { readSettingsRecord, readThemeBoot } from "@/src/server";
 
 // Chrome = JetBrains Mono, teaching prose = Source Sans 3, titles = CMU
 // Serif (the bundled lh-cmu @font-face in globals.css — no CDN).
 const ui = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains" });
 const prose = Source_Sans_3({ subsets: ["latin"], variable: "--font-sans3" });
 
-export const metadata: Metadata = {
-	title: "Learning Harness",
-	description: "A teacher agent with a memory — sessions, quizzes, and a knowledge graph of what you know.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+	await connection();
+	const language = resolveSettings(readSettingsRecord()).general.language;
+	return {
+		title: "Learning Harness",
+		description: translate(language, "nav.meta.description"),
+	};
+}
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
 	// The theme is server-rendered — its class AND its color variables —
@@ -28,14 +34,18 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 	// prerendered route (settings) would bake the BUILD machine's record.
 	await connection();
 	const { appearance, theme, vars } = readThemeBoot();
+	const language = resolveSettings(readSettingsRecord()).general.language;
+	const dir = getLanguageDirection(language);
 	return (
 		<html
-			lang="en"
+			lang={language}
+			dir={dir}
 			className={`${theme.mode} ${ui.variable} ${prose.variable}`}
 			style={vars as React.CSSProperties}
 			suppressHydrationWarning
 		>
 			<body className="min-h-dvh antialiased">
+			<I18nProvider initialLanguage={language}>
 			{/* The notification channel rides OUTSIDE everything: sidebar, dock,
 				 and pages all subscribe as the polls retire (push S3, 2026-10-02). */}
 			<ServerEventsProvider>
@@ -51,6 +61,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 			</ServerEventsProvider>
 			{/* Auto-update banner (Wave C): fixed card, Electron-only pushes. */}
 			<UpdateBanner />
+			</I18nProvider>
 		</body>
 		</html>
 	);

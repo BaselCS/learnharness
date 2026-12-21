@@ -8,6 +8,8 @@ import type { ArtifactPartProps, LhViewPart } from "@/src/core";
 import { storedReadContent, toolResultImages } from "../stored-read-images";
 import { SubmittedImages } from "../submitted-images";
 
+import { useT, type Translate } from "@/components/i18n";
+
 /**
  * The generic tool-call card (sources v1, 2026-09-19): a quiet, collapsed
  * one-liner per synchronous tool call — the tool name plus the headline
@@ -41,14 +43,15 @@ function headlineArg(tool: string, input: unknown): string {
 }
 
 /** Render existing output text and metadata without interpreting it as an image. */
-function outputText(output: unknown): string | null {
+function outputText(output: unknown, t: Translate): string | null {
 	if (output == null) return null;
 	if (typeof output === "string") return output;
 	if (typeof output === "object" && "text" in (output as Record<string, unknown>)) {
 		const o = output as { text?: unknown; images?: unknown[] };
 		const text = typeof o.text === "string" ? o.text : null;
 		const n = Array.isArray(o.images) ? o.images.length : 0;
-		return n > 0 ? `${text ?? ""}\n[${n} image${n > 1 ? "s" : ""} attached to the model]`.trim() : text;
+		const note = t(n === 1 ? "artifacts.toolCall.imagesAttached.one" : "artifacts.toolCall.imagesAttached.other", { n });
+		return n > 0 ? `${text ?? ""}\n${note}`.trim() : text;
 	}
 	try {
 		return JSON.stringify(output, null, 2);
@@ -98,13 +101,14 @@ function toolTraceKey(event: KeyboardEvent<HTMLDetailsElement>, hasReadImage: bo
 }
 
 function ToolCallTrace({ part: p, tool, arg }: { part: ToolCallPart; tool: string; arg: string }) {
+	const t = useT();
 	const [open, setOpen] = useState(false);
 	const failed = p.state === "output-error" || typeof p.errorText === "string";
 	const readContent = tool === "read" && !failed && p.state === "output-available" ? storedReadContent(p) : undefined;
 	const hasReadImage = Array.isArray(readContent) && readContent.some(block => block?.type === "image");
 	const images = useMemo(() => open ? toolResultImages(readContent) : [], [open, readContent]);
 	const filename = arg !== "~" ? arg.split(/[\\/]/).pop() || "Image" : "Image";
-	const out = outputText(p.output) ?? (images.length > 0
+	const out = outputText(p.output, t) ?? (images.length > 0
 		? readContent?.flatMap(block => block?.type === "text" && typeof block.text === "string" ? [block.text] : []).join("\n") || null
 		: null);
 	const hasPayload = p.input != null || out != null || typeof p.errorText === "string";

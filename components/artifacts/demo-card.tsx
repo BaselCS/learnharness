@@ -15,6 +15,8 @@ import type { PanelIntent } from "@/components/right-panel-layout";
 import { Button } from "@/components/ui/button";
 import type { ArtifactPartProps, DemoResult, PluginSurfaceTarget } from "@/src/core";
 
+import { useT } from "@/components/i18n";
+
 /**
  * Demo artifact card (W6): while the part is input-available, a job activity
  * card (the chat view's jobs feed — the job-card idiom). The delivered
@@ -113,11 +115,12 @@ export function DemoOutputCard({
 	restore?: boolean;
 	onOpenChange?(id: string, running: boolean): void;
 }) {
+	const t = useT();
 	const result = output as DemoResult | undefined;
 	if (!result || typeof result.html !== "string" || typeof result.title !== "string") {
 		return (
 			<div className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
-				Demo completed, but the result could not be displayed.
+				{t("artifacts.demo.unavailable")}
 			</div>
 		);
 	}
@@ -126,10 +129,10 @@ export function DemoOutputCard({
 		return (
 			<div className="rounded-xl border bg-card p-4 text-card-foreground" data-testid="demo-card-failed">
 				<div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-					Interactive demo
+					{t("artifacts.demo.label")}
 					<span className="rounded bg-error/15 px-1.5 py-0.5 text-error">failed</span>
 				</div>
-				<p className="mt-2 text-sm text-muted-foreground">{result.notes ?? "The demo could not be built."}</p>
+				<p className="mt-2 text-sm text-muted-foreground">{result.notes ?? t("artifacts.demo.buildFailed")}</p>
 			</div>
 		);
 	}
@@ -358,12 +361,13 @@ export function DemoErrorChip({
 	message: string;
 	onSend?: () => void;
 }) {
+	const t = useT();
 	return (
 		<div
 			className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-error/10 px-3 py-2 text-sm text-error"
 			data-testid="demo-error-chip"
 		>
-			<span className="font-medium">This demo threw an error</span>
+			<span className="font-medium">{t("artifacts.demo.errorChip")}</span>
 			<span className="min-w-0 flex-1 truncate font-mono text-xs" title={message}>
 				{message}
 			</span>
@@ -374,7 +378,7 @@ export function DemoErrorChip({
 					className="rounded-md border border-error/40 px-2 py-1 text-xs font-medium hover:bg-error/15"
 					data-testid="demo-error-send"
 				>
-					Send to teacher
+					{t("artifacts.demo.sendToTeacher")}
 				</button>
 			)}
 		</div>

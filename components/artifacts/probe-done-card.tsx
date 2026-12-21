@@ -5,6 +5,8 @@ import { TranscriptChevron, TranscriptSummary } from "@/components/transcript-en
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { parseProbeDoneInput, type ProbeDoneResult } from "@/src/core";
 
+import { useT } from "@/components/i18n";
+
 /**
  * The probe conclusion card (docs/archive/probe-teach-split.md §2): renders the
  * prober's probe_done call. The INPUT is the learner assessment — strand by
@@ -25,6 +27,7 @@ import { parseProbeDoneInput, type ProbeDoneResult } from "@/src/core";
  * Refusals, malformed calls and the writing fallback remain visible/plain.
  */
 export function ProbeDoneCard({ part }: { part: { input?: unknown; output?: unknown; state?: unknown } }) {
+	const t = useT();
 	const output = part.output as ProbeDoneResult | undefined;
 	const state = typeof part.state === "string" ? part.state : "";
 

@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { NATIVE_SUBSCRIPTIONS, type NativeSubscriptionProviderId, type NativeSubscriptionStatus } from "@/src/core";
+import { DEFAULT_LANGUAGE, NATIVE_SUBSCRIPTIONS, translate, type AppLanguage, type NativeSubscriptionProviderId, type NativeSubscriptionStatus, type TranslationKey } from "@/src/core";
+import { useLanguage, useT } from "@/components/i18n";
 import { Button } from "@/components/ui/button";
 import { notifySettingsSaved } from "@/components/settings-signal";
 import { ConnectionDialog, ConnectionFooter, ConnectionRow } from "./connection-controls";
@@ -9,15 +10,30 @@ import { ThinSelect, Toggle } from "./controls";
 import { useNativeSubscriptionBridge } from "./subscription-client";
 import type { CloseOutcome } from "@/components/interaction-layers";
 
-export const COPILOT_POLICY_NOTICE = "Pi's native Copilot sign-in may enable additional models whose policy is not yet configured. Models explicitly disabled by policy are not enabled. Organization restrictions still apply.";
-export const SUBSCRIPTION_BACKGROUND_HINT = "Allow LearnHarness helper agents and automatic follow-ups to use this connection.";
-export function subscriptionNotice(label: string, web = false): string { return `Your prompts, tool results, and relevant session context are sent to ${label} to run the work you select. Credentials are stored ${web ? "on the machine running LearnHarness" : "locally"} in an owner-only plaintext file. Provider terms, data-use policies, and plan limits apply. This connection never falls back to an API key.`; }
-export function subscriptionDisconnectCopy(label: string, web = false): string { return `Disconnect ${label} from LearnHarness? This stops work using this connection and removes its saved credentials from ${web ? "the machine running LearnHarness" : "this device"}. It does not cancel your subscription or revoke access at the provider. Saved model choices will remain unavailable until you reconnect or change them.`; }
+export const COPILOT_POLICY_NOTICE = translate("en", "settings.subscription.copilotNotice");
+export const SUBSCRIPTION_BACKGROUND_HINT = translate("en", "settings.subscription.backgroundHint");
+export function subscriptionNotice(label: string, web = false, language: AppLanguage = DEFAULT_LANGUAGE): string {
+	return translate(language, web ? "settings.subscription.notice.web" : "settings.subscription.notice", { label });
+}
+export function subscriptionDisconnectCopy(label: string, web = false, language: AppLanguage = DEFAULT_LANGUAGE): string {
+	return translate(language, web ? "settings.subscription.disconnectCopy.web" : "settings.subscription.disconnectCopy", { label });
+}
 export function emptySubscriptionStatus(providerId: NativeSubscriptionProviderId): NativeSubscriptionStatus { return { providerId, available: false, connected: false, pending: false, allowBackgroundUse: true, connectionId: null, epoch: 0, authorityRevision: 0, revision: 0 }; }
 const Context = createContext({ statuses: [] as NativeSubscriptionStatus[], busy: false, open: (_providerId: NativeSubscriptionProviderId) => {} });
-const CONTROL_ERROR = "The connection could not be changed. Try again.";
+const CONTROL_ERROR = translate("en", "settings.subscription.controlError");
+const DESKTOP_UNAVAILABLE = translate("en", "settings.connection.desktopUnavailable");
+const SIGN_IN_FAILED = translate("en", "settings.subscription.signInFailed");
+const BROWSER_FAILED = translate("en", "settings.subscription.browserFailed");
+const LOCAL_MESSAGES = new Map<string, TranslationKey>([
+	[CONTROL_ERROR, "settings.subscription.controlError"],
+	[DESKTOP_UNAVAILABLE, "settings.connection.desktopUnavailable"],
+	[SIGN_IN_FAILED, "settings.subscription.signInFailed"],
+	[BROWSER_FAILED, "settings.subscription.browserFailed"],
+]);
 
 export function NativeSubscriptionUIProvider({ children }: { children: React.ReactNode }) {
+	const t = useT();
+	const language = useLanguage();
 	const bridge = useNativeSubscriptionBridge();
 	const web = typeof window !== "undefined" && bridge !== window.lh?.subscriptions;
 	const [statuses, setStatuses] = useState<NativeSubscriptionStatus[]>([]);
@@ -41,7 +57,7 @@ export function NativeSubscriptionUIProvider({ children }: { children: React.Rea
 				return next && (!old || next.revision >= old.revision) ? next : old ?? emptySubscriptionStatus(providerId);
 			});
 			statusesRef.current = accepted; setStatuses(accepted);
-		} catch { if (mounted.current && request === sequence.current) setError("The desktop connection is unavailable. Retry when the app is ready."); }
+		} catch { if (mounted.current && request === sequence.current) setError(DESKTOP_UNAVAILABLE); }
 	}
 	useEffect(() => {
 		mounted.current = true; void refresh();
@@ -137,7 +153,8 @@ export function SubscriptionConnections({ setup = false }: { setup?: boolean }) 
 }
 export function NativeSubscriptionBackgroundAccess({ provider }: { provider: string | undefined }) {
 	const ui = useContext(Context), descriptor = NATIVE_SUBSCRIPTIONS.find((p) => p.logicalId === provider);
+	const t = useT();
 	const status = ui.statuses.find((s) => s.providerId === descriptor?.providerId);
 	if (!descriptor || !status?.connected || status.allowBackgroundUse) return null;
-	return <Button type="button" size="xs" variant="ghost" disabled={ui.busy} onClick={() => ui.open(descriptor.providerId)}>Enable background use</Button>;
+	return <Button type="button" size="xs" variant="ghost" disabled={ui.busy} onClick={() => ui.open(descriptor.providerId)}>{t("settings.action.enableBackground")}</Button>;
 }

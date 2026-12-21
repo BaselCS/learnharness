@@ -512,22 +512,16 @@ function reportUpdateStatus(status, version = null) {
 	}
 }
 
-/** Read the SAME data directory passed to the packaged server. Only an
- * explicit false opts out; absent/corrupt/unreadable settings keep updates ON.
- * Re-read for each automatic check so saving the toggle needs no restart. */
+/** Automatic updates are disabled in this custom Arabic UI build so upstream
+ * releases never overwrite local changes. */
 function automaticUpdatesEnabled() {
-	try {
-		const settings = JSON.parse(fs.readFileSync(path.join(DATA_DIR(), "settings.json"), "utf8"));
-		return settings?.general?.autoUpdate !== false;
-	} catch {
-		return true;
-	}
+	return false;
 }
 
 function checkForUpdates({ manual = false } = {}) {
 	if (!autoUpdater) return;
 	if (!manual && !automaticUpdatesEnabled()) {
-		log("auto-update: automatic check skipped (turned off in Settings)");
+		log("auto-update: automatic check skipped (disabled in this custom build)");
 		return;
 	}
 	// Do not gate on display state: a stale spinner/error must never disable
@@ -556,6 +550,9 @@ function installUpdateNow() {
 }
 
 function setupAutoUpdater() {
+	log("auto-update: disabled in this custom Arabic UI build");
+	reportUpdateStatus("disabled");
+	return;
 	if (!app.isPackaged) {
 		log("auto-update: dev build — updater disabled");
 		reportUpdateStatus("disabled");

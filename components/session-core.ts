@@ -51,6 +51,8 @@ import { ClipboardImageDraft } from "./clipboard-images";
 import { bindStoredReadContents } from "./stored-read-images";
 import { hasUnchangedTranscriptPrefix, isPlayableDemoSteer, keepAssistantTranscriptMounts } from "./transcript-entry-identity";
 
+import { type AppLanguage, DEFAULT_LANGUAGE, translate } from "@/src/core";
+
 type NativeQuestionDraft = QuestionDraft & { clipboard?: ClipboardImageDraft };
 
 export interface PluginProblemAvailability { problemId: string; status: "available" | "unavailable" }
@@ -301,10 +303,14 @@ export interface SessionModelOptions extends SessionModelDeps {
 	/** The reattach settled terminal (turn-settled): no turn running, the
 	 *  record is current — the caller refetches it. */
 	onReattachSettled?: () => void;
+	/** The UI language of the client-made error copy; server text stays raw. */
+	language?: AppLanguage;
 }
 
 export class SessionModel {
 	readonly chatId: string;
+	/** The UI language of the client-made error copy (the adapter keeps it current). */
+	language: AppLanguage;
 	/** Injectable fetch (tests); defaults to the global. */
 	fetch: typeof globalThis.fetch;
 	/** Steers sent but not yet drained (the queued indicator's truth). */
@@ -388,6 +394,7 @@ export class SessionModel {
 		this.waitMaxMs = opts.waitMaxMs ?? TURN_WAIT_MAX_MS;
 		this.onChange = opts.onChange;
 		this.onReattachSettled = opts.onReattachSettled;
+		this.language = opts.language ?? DEFAULT_LANGUAGE;
 	}
 
 	/** Injectable settle hook (the adapter wires its ref). */
@@ -417,7 +424,7 @@ export class SessionModel {
 		const providerError =
 			latest !== undefined &&
 			!this.incompleteUsageIds.has(latest.id) && (!live || latest.id === this.liveFailureId)
-				? { message: latest.errorMessage ?? "An error occurred." }
+				? { message: latest.errorMessage ?? translate(this.language, "chat.session.genericError") }
 				: null;
 		const view = projectView(messages, live);
 		bindStoredReadContents(view, this.base);
@@ -655,7 +662,7 @@ export class SessionModel {
 		if (event.type === "error") {
 			// Loop-level failure (agent.continue threw outside the stream) —
 			// raw text (owner ruling, Wave D): the banner shows exactly this.
-			this.setError(String(event.errorText ?? "An error occurred."));
+			this.setError(String(event.errorText ?? translate(this.language, "chat.session.genericError")));
 			return false;
 		}
 		const agent = event as unknown as AgentEvent;
@@ -773,7 +780,7 @@ export class SessionModel {
 	/** Consume one SSE body to its [DONE] terminal. The turn-settled
 	 *  terminal (stream-route only) fires the settle hook and ends. */
 	async consumeStream(res: Response, controller = this.consumeAbort, allowRecovery = true): Promise<void> {
-		if (!res.body) throw new Error("The turn stream body is empty.");
+		if (!res.body) throw new Error(translate(this.language, "chat.session.emptyStream"));
 		const reader = res.body.getReader();
 		let sawEvent = false;
 		let sawDone = false;
@@ -903,7 +910,7 @@ export class SessionModel {
 			}
 			const res = await this.fetchView(`/api/chats/${encodeURIComponent(this.chatId)}/stream`, controller.signal, !allowRecovery);
 			if (this.consumeAbort !== controller) return;
-			if (!res.ok) throw new Error((await res.text()) || "Failed to attach to the running turn.");
+			if (!res.ok) throw new Error((await res.text()) || translate(this.language, "chat.session.attachFailed"));
 			await this.consumeStream(res, controller, allowRecovery);
 		} catch (err) {
 			if (this.consumeAbort !== controller || controller.signal.aborted) return; // intentionally cancelled
@@ -1042,7 +1049,7 @@ export class SessionModel {
 			}
 			if (res.status === 409) {
 				settleDelivery();
-				throw new Error("A turn is already running — try again in a moment.");
+				throw new Error(translate(this.language, "chat.session.turnRunning"));
 			}
 			if (!res.ok) {
 				settleDelivery();
@@ -1155,7 +1162,7 @@ export class SessionModel {
 			}
 			dropSteer();
 			settleDelivery();
-			this.setError((await res.text()) || `The steer failed (${res.status}).`);
+			this.setError((await res.text()) || translate(this.language, "chat.session.steerFailed", { status: res.status }));
 		} catch (err) {
 			dropSteer(); settleDelivery();
 			this.setError((err as Error).message);

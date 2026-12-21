@@ -37,18 +37,9 @@ import { BotIcon, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, Sett
 import { HostDialog } from "@/components/host-dialog";
 import { PluginIdentityIcon } from "@/components/plugin-icon";
 import { useInteractionLayers, type CloseOutcome } from "@/components/interaction-layers";
-import {
-	CURRENT_SETTINGS_VERSION,
-	resolveExpandByDefault,
-	type AppearanceSettings,
-	type CompactionSettings,
-	type DisclosureKind,
-	type GraphSettings,
-	type PluginInfo,
-	type UserSettings,
-} from "@/src/core";
+import { CURRENT_SETTINGS_VERSION, resolveExpandByDefault, resolveSettings, type AppearanceSettings, type CompactionSettings, type DisclosureKind, type GeneralSettings, type GraphSettings, type PluginInfo, type UserSettings, APP_LANGUAGES, isAppLanguage, translate } from "@/src/core";
 import { useAppearance } from "./appearance.tsx";
-import { SettingsSection } from "./controls.tsx";
+import { SettingsRow, SettingsSection, ThinSelect } from "./controls.tsx";
 import { UpdateSettings } from "./update-settings.tsx";
 import { AgentSection, composePromptSwitch } from "./agent-section.tsx";
 import type { ModelsSettings } from "@/src/core";
@@ -63,6 +54,8 @@ import { PluginSettingsPage } from "./plugin-settings-page.tsx";
 import { usePlugins } from "@/components/plugins";
 import { ChatGPTUIProvider } from "./chatgpt-connection.tsx";
 import { NativeSubscriptionUIProvider } from "./subscription-connections.tsx";
+
+import { useT } from "@/components/i18n";
 
 /** Owner (2026-09-20): hints earn their place — mechanics-explaining
  *  prose is out; only the keyboard note stays (storage location is a
@@ -107,6 +100,8 @@ const WriteOrderContext = createContext<RefObject<SettingsWriteOrder> | null>(nu
 /** AppShell-level mount: the sidebar row and the mod+, chord call this.
  *  `open(section)` lands the dialog on a specific section (the first-run
  *  setup flow deep-links to Keys when no provider key exists yet). */
+export const DICTATION_LANGUAGE_HINT = translate("en", "settings.general.dictationLanguage.hint");
+
 export function SettingsDialogProvider({
 	children,
 }: {
@@ -146,6 +141,34 @@ export function SettingsDialogProvider({
 				<SettingsDialog onClose={close} initialSection={landOn} initialRow={landOnRow} navigationRequest={navigationRequest} layerId={layerId} />
 			)}
 		</DialogContext.Provider></WriteOrderContext.Provider></NativeSubscriptionUIProvider></ChatGPTUIProvider>
+	);
+}
+
+/** Settings → General. Every write sends the whole section (the PUT
+ *  replaces it), so each control spreads the current record. */
+export function GeneralSection({
+	general: record,
+	onChange,
+}: {
+	general: GeneralSettings | undefined;
+	onChange: (next: GeneralSettings) => void;
+}) {
+	const t = useT();
+	const general = resolveSettings({ version: CURRENT_SETTINGS_VERSION, ...(record ? { general: record } : {}) }).general;
+	return (
+		<>
+			<SettingsRow label={t("settings.general.language")} testid="row-language">
+				<ThinSelect
+					value={general.language}
+					ariaLabel={t("settings.general.language.aria")}
+					testid="select-language"
+					options={APP_LANGUAGES.map((lang) => ({ value: lang.id, label: lang.label }))}
+					onChange={(next) => {
+						if (isAppLanguage(next)) onChange({ ...record, language: next });
+					}}
+				/>
+			</SettingsRow>
+		</>
 	);
 }
 
@@ -198,6 +221,7 @@ export function SettingsDialogBody({
 	 *  retargets follow it exactly like initialSection below. */
 	initialRow?: string | null;
 }) {
+	const t = useT();
 	const { onAppearanceChange } = useAppearance();
 	const inheritedWriteOrder = useContext(WriteOrderContext);
 	const standaloneWriteOrder = useRef(newWriteOrder());
@@ -406,25 +430,25 @@ export function SettingsDialogBody({
 			tabIndex={-1}
 			role="dialog"
 			aria-modal="true"
-			aria-label="Settings"
+			aria-label={t("settings.title")}
 			data-testid="settings-dialog"
 			className="settings-dialog-pop flex h-[620px] max-h-[85vh] w-[920px] max-w-[90vw] flex-col overflow-hidden rounded-md border border-border bg-card shadow-xl"
 			onClick={(e) => e.stopPropagation()}
 		>
 			{/* Header — the app's quiet CMU title language. */}
-			<header className="flex h-15 shrink-0 items-center gap-3 border-b border-border px-5">
-				<h2 className="font-title text-2xl tracking-tight">Settings</h2>
+			<header className="flex h-15 shrink-0 items-center justify-between border-b border-border px-5">
+				<h2 className="font-title text-2xl tracking-tight">{t("settings.title")}</h2>
 				<Hint
 						// Esc closes through the shared interaction owner.
-						label="Close"
+						label={t("common.close")}
 						binding="escape"
 						side="left"
 					>
 						<button
 					type="button"
-					aria-label="Close settings"
+					aria-label={t("settings.close")}
 					data-testid="settings-close"
-					className="ml-auto size-7 rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+					className="size-7 rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
 					onClick={onClose}
 				>
 					<svg
@@ -496,17 +520,17 @@ export function SettingsDialogBody({
 							: activePluginId !== null ? <p role="status" className="px-6 py-5 text-xs text-muted-foreground">Loading plugins…</p>
 								: record === undefined ? (
 						<p className="px-6 py-5 text-xs text-muted-foreground/70">
-							Loading settings…
+							{t("settings.loading")}
 						</p>
 					) : record === null ? (
 						<p className="px-6 py-5 text-xs text-muted-foreground/70">
-							Settings could not be loaded — refresh to retry.
+							{t("settings.loadFailed")}
 						</p>
 					) : (
 						<div>
 							{active === "general" && (
 								<SettingsSection
-									title="General"
+									title={t("settings.section.general")}
 									testid="section-general"
 								>
 									<UpdateSettings
@@ -515,16 +539,17 @@ export function SettingsDialogBody({
 											void write("general", { ...record.general, autoUpdate: on })
 										}
 									/>
+									<GeneralSection general={record.general} onChange={(next) => void write("general", next)} />
 								</SettingsSection>
 							)}
 							{active === "keys" && (
-								<SettingsSection title="Providers" testid="section-keys">
+								<SettingsSection title={t("settings.section.keys")} testid="section-keys">
 									<KeysSection initialRow={initialRow ?? undefined} />
 								</SettingsSection>
 							)}
 							{active === "agent" && (
 								<SettingsSection
-									title="Agent"
+									title={t("settings.section.agent")}
 									testid="section-agent"
 								>
 									<AgentSection
@@ -548,7 +573,7 @@ export function SettingsDialogBody({
 							)}
 							{active === "appearance" && (
 								<SettingsSection
-									title="Appearance"
+									title={t("settings.section.appearance")}
 									testid="section-appearance"
 								>
 									<AppearanceSection
@@ -562,7 +587,7 @@ export function SettingsDialogBody({
 							)}
 							{active === "graph" && (
 								<SettingsSection
-									title="Graph"
+									title={t("settings.section.graph")}
 									testid="section-graph"
 								>
 									<GraphSection
@@ -575,8 +600,8 @@ export function SettingsDialogBody({
 							)}
 							{active === "keyboard" && (
 								<SettingsSection
-									title="Keyboard"
-									hint="Stored on this device"
+									title={t("settings.section.keyboard")}
+									hint={t("settings.section.keyboard.hint")}
 									testid="section-keyboard"
 								>
 									<KeyboardSection />

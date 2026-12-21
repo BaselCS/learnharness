@@ -22,6 +22,8 @@ import { SessionStarter } from "@/components/start-session";
 import type { CaptureClipboardSubmission } from "./plugin-submission-adapters";
 import type { TurnUsage } from "@/src/core";
 
+import { useT } from "@/components/i18n";
+
 const TOP_ROW = "pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 px-3 py-2";
 
 /**
@@ -40,6 +42,7 @@ export function Home({
 	 * changing the setting applies on the next visit home. */
 	rendering?: boolean;
 }) {
+	const t = useT();
 	const controller = useOptionalInteractionLayers();
 	const router = useRouter();
 	const pathname = usePathname();
@@ -67,8 +70,8 @@ export function Home({
 	const dictation = useDictation({
 		// Ref-first: the join reads the mirror so the send resuming after
 		// `await finish()` sees the dictated tail.
-		append: (t) => {
-			const v = joinDictation(topicRef.current, t);
+		append: (text) => {
+			const v = joinDictation(topicRef.current, text);
 			topicRef.current = v;
 			setTopic(v);
 		},
@@ -125,9 +128,9 @@ export function Home({
 	};
 	const begin = async (captureImages?: CaptureClipboardSubmission) => {
 		if (startingRef.current) return;
-		const t = topicRef.current.trim();
+		const title = topicRef.current.trim();
 		const files = captureImages?.().files ?? [];
-		if (!t && !files.length) return;
+		if (!title && !files.length) return;
 		// Unconfigured: the send INTERCEPTS into the setup flow (the draft
 		// stays in the textarea; the learner sends it after Save).
 		if (!configured) {
@@ -161,7 +164,7 @@ export function Home({
 			// before the learner's first user message, propositions + the
 			// chains among them); the prompt stays the learner's own words.
 			const target = await starterRef.current.start({
-				title: t,
+				title,
 				...(mode === "practice" ? { kind: "practice" } : {}),
 				...(practiceProps.length > 0 ? { graphContext: { propositions: practiceProps } } : {}),
 			}, fetch, JSON.stringify(catalog?.slots.strong), files, start.signal);
@@ -247,7 +250,7 @@ export function Home({
 									onClick={() => setSetupOpen(true)}
 									className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
 								>
-									Set up your models
+									{t("nav.setupModels")}
 								</button>
 							)
 						)}
@@ -268,7 +271,7 @@ export function Home({
 							canSend={!!topic.trim() || dictation.active}
 							sendLabel="Start session"
 							onEscape={dictation.active ? dictation.cancel : undefined}
-							placeholder={mode === "practice" ? "What do you want to practice?" : "What do you want to learn?"}
+							placeholder={mode === "practice" ? t("nav.composer.practice.placeholder") : t("nav.composer.learn.placeholder")}
 							autoFocus
 						/>
 					</div>
@@ -295,7 +298,7 @@ export function Home({
 										}
 									>
 										{m === "practice" ? <DumbbellIcon aria-hidden="true" className="size-3" /> : null}
-										{m === "teach" ? "Teach" : "Practice"}
+										{t(`nav.home.mode.${m}`)}
 									</button>
 								))}
 							</div>

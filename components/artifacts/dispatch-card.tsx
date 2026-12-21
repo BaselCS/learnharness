@@ -8,6 +8,8 @@ import { isModelsRefusal, isProviderKeyRefusal, type DispatchJobStatus, type Job
 import { BrailleSpinner } from "@/components/braille-spinner";
 import { TranscriptNote } from "@/components/transcript-entry";
 
+import { useT } from "@/components/i18n";
+
 /**
  * The dispatch card (contracts.ts "THE ASYNC PROTOCOL" §4): the tool-call
  * box for a background sub-agent. The tool part's output is the FIRE-AND-
@@ -28,6 +30,7 @@ export function showsToolDispatch(part: { state?: string }): boolean {
 }
 
 export function DispatchCard({ toolCallId, kind }: { toolCallId: string; kind: JobKind }) {
+	const t = useT();
 	const jobs = useContext(JobsContext);
 	const saved = useContext(SavedDispatchReturnsContext).get(toolCallId);
 	const job = jobs.find((j) => j.toolCallId === toolCallId);
@@ -43,10 +46,22 @@ export function DispatchCard({ toolCallId, kind }: { toolCallId: string; kind: J
 	// whose key is gone reads as the key being needed — the deep-link
 	// lands on the SetupDialog's first-key stage on its own.
 	if (isModelsRefusal(job.error)) {
-		return <DispatchRefusedCard label={label} line="needs model setup" button="Set up models" />;
+		return (
+			<DispatchRefusedCard
+				label={label}
+				line={t("artifacts.refusal.needsModelSetup")}
+				button={t("artifacts.refusal.setUpModels")}
+			/>
+		);
 	}
 	if (isProviderKeyRefusal(job.error)) {
-		return <DispatchRefusedCard label={label} line="needs a provider key" button="Add a key" />;
+		return (
+			<DispatchRefusedCard
+				label={label}
+				line={t("artifacts.refusal.needsProviderKey")}
+				button={t("artifacts.refusal.addKey")}
+			/>
+		);
 	}
 	return <DispatchStatusLine label={label} outcome={job.status} />;
 }

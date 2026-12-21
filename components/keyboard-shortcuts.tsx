@@ -44,6 +44,8 @@ import { useSettingsDialog } from "@/components/settings/settings-dialog.tsx";
 import { usePlugins } from "./plugins";
 import { dispatchPluginActionShortcut, pluginShortcutScopeLabel, usePluginShortcutRows } from "./plugin-shortcuts";
 
+import { useT } from "@/components/i18n";
+
 // Re-exported for the contract pin (tests/keyboard-toggle-sidebar.test.ts):
 // the dispatcher composes event names through the ONE helper — a second
 // spelling here is how the ⌘B bug happened.
@@ -240,6 +242,7 @@ export function KeyboardShortcuts() {
  *  Until the settings milestone ships an editor, this is how shortcuts
  *  stay discoverable. */
 function CheatSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+	const t = useT();
 	const headingId = useId();
 	const { rows: pluginRows } = usePluginShortcutRows();
 	const scopes = ["global", "right-panel", "chat", "graph"] as const;
@@ -262,7 +265,7 @@ function CheatSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 		>
 				<div className="mb-4 flex items-baseline justify-between">
 					<span id={headingId} role="heading" aria-level={2} className="text-sm font-medium text-card-foreground">Keyboard shortcuts</span>
-					<span className="text-xs text-muted-foreground">Esc to close</span>
+					<span className="text-xs text-muted-foreground">{t("nav.kbd.escToClose")}</span>
 				</div>
 				{scopes.map((scope) => {
 					const actions = KEYBOARD_ACTIONS.filter((a) => a.scope === scope);
@@ -270,7 +273,7 @@ function CheatSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 					return (
 						<div key={scope} className="mb-4">
 							<div className="mb-1.5 text-xs uppercase tracking-widest text-muted-foreground/70">
-								{scopeLabels[scope]}
+								{scope}
 							</div>
 							<div className="flex flex-col gap-1">
 								{actions.map((a) => {

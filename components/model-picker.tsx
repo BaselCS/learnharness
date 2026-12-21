@@ -16,6 +16,8 @@ import { useModelCatalog } from "@/components/model-catalog";
 export { useModelCatalog } from "@/components/model-catalog";
 import { defaultOrderLevel, populateLevel, THINKING_LABEL } from "@/components/thinking-default";
 
+import { useT } from "@/components/i18n";
+
 /** A server-read display seed, not the record which authorizes sends/picks. */
 type ModelDisplaySeed = ChatSettings & { levels?: readonly ThinkingLevel[] };
 export const ComposerModelSeed = createContext<ModelDisplaySeed | undefined>(undefined);
@@ -70,6 +72,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 	seed?: ModelDisplaySeed;
 	onFit?: (modelCells: number, thinkingCells: number) => void;
 }) {
+	const t = useT();
 	const { catalog, refresh } = useModelCatalog();
 	const [models, setModels] = useState<ModelsSettings | null>();
 	// A successful read with no settings is a legacy session; undefined
@@ -214,10 +217,10 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 				setOpen(null);
 				notifySettingsSaved("models");
 			} catch {
-				setError("Could not reach the server — try again.");
+				setError(t("composer.model.unreachable"));
 			}
 		},
-		[],
+		[t],
 	);
 
 	// The session write seam (chat mode): PUT the per-chat settings route
@@ -243,10 +246,10 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 				setSession({ settings: stored?.settings ?? next });
 				setOpen(null);
 			} catch {
-				setError("Could not reach the server — try again.");
+				setError(t("composer.model.unreachable"));
 			}
 		},
-		[chatId],
+		[chatId, t],
 	);
 
 	// One apply seam over both write paths: a pick names provider + id +
@@ -336,7 +339,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 				// "Thinking" + its real shortcut via the registry (owner interlude
 				// 2026-09-25): ⇧⇥ cycles the level, so "Thinking (⇧⇥)" —
 				// rebind-live like every Hint suffix.
-				label="Thinking"
+				label={t("composer.model.thinking")}
 				action="cycle-thinking"
 				side="bottom"
 			>
