@@ -78,6 +78,8 @@ export function ConfidenceControl({ label, ariaLabel, title, value, disabled, on
 	label: string; ariaLabel?: string; title?: string; value: number; disabled?: boolean;
 	onChange: (value: number) => void; onKeyDown?: KeyboardEventHandler<HTMLInputElement>;
 }) {
+	const dir = useDirection();
+	const isRtl = dir === "rtl";
 	return <div className={QC_CONFIDENCE_ROW}>
 		<span className={cn(QC_CONFIDENCE_LABEL, disabled ? "text-muted-foreground/50" : "text-muted-foreground")}>{label}</span>
 		<div className={cn(QC_CONFIDENCE_TRACK, disabled && "opacity-40")} data-testid="confidence-track">
@@ -85,7 +87,7 @@ export function ConfidenceControl({ label, ariaLabel, title, value, disabled, on
 			    above it. The inset is exactly half the thumb's 16px diameter. */}
 			<div aria-hidden data-testid="confidence-rail"
 				className="pointer-events-none absolute top-1/2 left-2 right-2 h-1.5 -translate-y-1/2 rounded-full border border-border"
-				style={confidenceRailStyle(value)} />
+				style={confidenceRailStyle(value, isRtl)} />
 			<input type="range" min={0} max={100} step={1} value={value} disabled={disabled}
 				aria-label={ariaLabel ?? label} aria-valuetext={`${value} percent`} title={title} data-testid="confidence-slider"
 				onChange={event => onChange(nearestConfidenceStop(Number(event.target.value)))} onKeyDown={onKeyDown}
